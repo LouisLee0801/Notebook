@@ -359,8 +359,11 @@ if (!(await inFolder()).some((t) => t.includes('白板'))) fail('#1 重新整理
 log('#1 白板資料夾重新整理後仍在（已寫入資料庫）')
 
 
-// ------------------------------------------------------- 卡片圖片放大 ----
-// 白板上點卡片裡的圖片會放大檢視，✕／Esc／點背景都能縮回
+// ------------------------------------------------------- 圖片放大檢視 ----
+// 白板卡片、主編輯器、白板右側編輯面板，點圖片都會放大；
+// 放大後可用滾輪縮放，點圖片以外的空白處／✕／Esc 都能關閉。
+const lightbox = page.locator('.image-lightbox')
+
 await page.click('[aria-label="新增卡片"]')
 await page.waitForSelector('.title-input')
 await page.locator('.title-input').first().click()
@@ -381,6 +384,69 @@ await page.evaluate(async () => {
 })
 await page.waitForTimeout(900)
 
+// 主編輯器：點圖片放大
+const inEditor = await page.locator('.resizable-image img').first().boundingBox()
+await page.locator('.resizable-image img').first().click()
+await page.waitForTimeout(500)
+if ((await lightbox.count()) === 0) fail('編輯器點圖片沒有放大')
+const zoomedBox = await page.locator('.image-lightbox-img').boundingBox()
+if (zoomedBox.width <= inEditor.width) fail('放大後沒有變大')
+log(`編輯器點圖片放大：${Math.round(inEditor.width)}px → ${Math.round(zoomedBox.width)}px`)
+
+// 滾輪放大／縮小
+await page.mouse.move(720, 450)
+await page.mouse.wheel(0, -500)
+await page.waitForTimeout(400)
+const bigger = await page.locator('.image-lightbox-img').boundingBox()
+if (bigger.width <= zoomedBox.width) fail('滾輪往上滾沒有放大')
+await page.mouse.wheel(0, 900)
+await page.waitForTimeout(400)
+const smaller = await page.locator('.image-lightbox-img').boundingBox()
+if (smaller.width >= bigger.width) fail('滾輪往下滾沒有縮小')
+log(`滾輪可縮放：${Math.round(zoomedBox.width)} → ${Math.round(bigger.width)} → ${Math.round(smaller.width)}px`)
+
+// 點空白處關閉（左側與上方都試）
+await page.locator('.image-lightbox').click({ position: { x: 10, y: 450 } })
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('點左側空白沒有關閉')
+await page.locator('.resizable-image img').first().click()
+await page.waitForTimeout(400)
+await page.locator('.image-lightbox').click({ position: { x: 700, y: 10 } })
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('點上方空白沒有關閉')
+log('點圖片以外的空白處可關閉')
+
+// ✕ 與 Esc
+await page.locator('.resizable-image img').first().click()
+await page.waitForTimeout(400)
+await page.click('[aria-label="關閉圖片"]')
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('按 ✕ 沒有關閉')
+await page.locator('.resizable-image img').first().click()
+await page.waitForTimeout(400)
+await page.keyboard.press('Escape')
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('Esc 沒有關閉')
+log('✕ 與 Esc 也能關閉')
+
+// 縮放把手：滑過就出現，拖動不會誤觸放大檢視
+await page.locator('.resizable-image').first().hover()
+await page.waitForTimeout(300)
+if ((await page.locator('.resizable-image-handle').count()) === 0)
+  fail('滑過圖片時沒有出現縮放把手')
+const beforeResize = await page.locator('.resizable-image img').first().boundingBox()
+const handle = await page.locator('.resizable-image-handle.is-se').first().boundingBox()
+await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+await page.mouse.down()
+await page.mouse.move(handle.x + 60, handle.y + 30, { steps: 8 })
+await page.mouse.up()
+await page.waitForTimeout(500)
+const afterResize = await page.locator('.resizable-image img').first().boundingBox()
+if (afterResize.width - beforeResize.width < 30) fail('拖把手沒有調整圖片大小')
+if ((await lightbox.count()) !== 0) fail('拖把手後誤觸了放大檢視')
+log('縮放把手滑過即出現，拖動不會誤觸放大')
+
+// 白板卡片上的圖片
 await page.click('[aria-label="新增白板"]')
 await page.waitForSelector('.react-flow')
 await page.waitForTimeout(700)
@@ -396,40 +462,33 @@ await page.evaluate(() => {
   pane.dispatchEvent(new DragEvent('drop', o))
 })
 await page.waitForTimeout(1000)
-
-const boardImg = page.locator('.card-node-body img')
-if ((await boardImg.count()) === 0) fail('卡片沒有帶著圖片上板')
-const inCard = await boardImg.first().boundingBox()
-
-await boardImg.first().click()
+if ((await page.locator('.card-node-body img').count()) === 0) fail('卡片沒有帶著圖片上板')
+await page.locator('.card-node-body img').first().click()
 await page.waitForTimeout(500)
-const lightbox = page.locator('.image-lightbox')
-if ((await lightbox.count()) === 0) fail('點圖片沒有放大')
-const zoomed = await page.locator('.image-lightbox-img').boundingBox()
-if (zoomed.width <= inCard.width) fail(`放大後沒有變大（${zoomed.width} vs 卡片內 ${inCard.width}）`)
-log(`圖片點擊放大：卡片內 ${Math.round(inCard.width)}px → 放大後 ${Math.round(zoomed.width)}px`)
+if ((await lightbox.count()) === 0) fail('白板卡片點圖片沒有放大')
+await page.locator('.image-lightbox').click({ position: { x: 10, y: 450 } })
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('白板放大檢視點空白沒有關閉')
+log('白板卡片上的圖片同樣可點擊放大')
 
-await page.locator('.image-lightbox-img').click()
-await page.waitForTimeout(300)
-if ((await lightbox.count()) === 0) fail('點圖片本身不應該關閉')
-
-await page.click('[aria-label="關閉圖片"]')
+// 白板右側「編輯卡片」面板裡的圖片
+await page.locator('.card-node-title').first().dblclick()
+await page.waitForSelector('text=編輯卡片')
+await page.waitForTimeout(600)
+const drawerImg = page.locator('.w-96 .resizable-image img')
+if ((await drawerImg.count()) === 0) fail('右側編輯面板沒有圖片')
+await drawerImg.first().click()
+await page.waitForTimeout(500)
+if ((await lightbox.count()) === 0) fail('右側編輯面板點圖片沒有放大')
+await page.mouse.move(700, 450)
+await page.mouse.wheel(0, -400)
 await page.waitForTimeout(400)
-if ((await lightbox.count()) !== 0) fail('按 ✕ 沒有關閉')
-log('按 ✕ 可縮回')
-
-await boardImg.first().click()
+if ((await page.locator('.image-lightbox-zoom').textContent()) === '100%')
+  fail('右側面板的放大檢視滾輪沒有作用')
+await page.locator('.image-lightbox').click({ position: { x: 10, y: 450 } })
 await page.waitForTimeout(400)
-await page.keyboard.press('Escape')
-await page.waitForTimeout(400)
-if ((await lightbox.count()) !== 0) fail('Esc 沒有關閉')
-
-await boardImg.first().click()
-await page.waitForTimeout(400)
-await page.locator('.image-lightbox').click({ position: { x: 12, y: 400 } })
-await page.waitForTimeout(400)
-if ((await lightbox.count()) !== 0) fail('點背景沒有關閉')
-log('Esc 與點背景也能縮回')
+if ((await lightbox.count()) !== 0) fail('右側面板放大檢視點空白沒有關閉')
+log('白板右側編輯面板的圖片也可點擊放大、滾輪縮放')
 
 console.log('\nALL FIX CHECKS PASSED')
 await browser.close()

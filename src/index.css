@@ -1024,6 +1024,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   padding: 3rem;
   background: rgb(17 24 39 / 0.82);
   cursor: zoom-out;
@@ -1038,13 +1039,28 @@
   object-fit: contain;
   border-radius: 0.4rem;
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
-  cursor: default;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
-.image-lightbox-close {
+.image-lightbox-bar {
   position: absolute;
   top: 1rem;
   right: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.image-lightbox-zoom {
+  min-width: 3.2rem;
+  text-align: right;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 0.75);
+}
+
+.image-lightbox-close {
   width: 2.2rem;
   height: 2.2rem;
   border-radius: 9999px;
@@ -1057,4 +1073,14 @@
 
 .image-lightbox-close:hover {
   background: rgb(255 255 255 / 0.28);
+}
+
+.image-lightbox-hint {
+  position: absolute;
+  bottom: 1.1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.72rem;
+  color: rgb(255 255 255 / 0.55);
+  pointer-events: none;
 }

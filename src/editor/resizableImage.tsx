@@ -1,17 +1,23 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import Image from '@tiptap/extension-image'
 import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
   type NodeViewProps,
 } from '@tiptap/react'
+import { ImageLightbox } from '../components/ImageLightbox'
 
-// 可縮放圖片（#6）：貼入的圖片可拖右下角把手自行拉大縮小。
+// 可縮放圖片（#6）：貼入的圖片可拖把手自行拉大縮小；點圖片則放大檢視。
 // 寬度存在 node 的 width 屬性（renderHTML 輸出 <img width=…>），唯讀渲染（白板卡片）也套用。
 function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
   const width = node.attrs.width as number | null
   const height = node.attrs.height as number | null
   const imgRef = useRef<HTMLImageElement>(null)
+  const [zoomed, setZoomed] = useState(false)
+  // 點圖片會放大檢視，所以把手改成「滑過就出現」，不必先點選也能縮放
+  const [hovered, setHovered] = useState(false)
+  // 拖動把手後放開會觸發 click，不該被當成要放大
+  const resizingRef = useRef(false)
 
   // axis: 'x' 只調寬、'y' 只調高、'xy' 兩者一起（右下角）
   const startResize = (e: React.PointerEvent, axis: 'x' | 'y' | 'xy') => {
@@ -19,6 +25,7 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
     e.stopPropagation()
     const img = imgRef.current
     if (!img) return
+    resizingRef.current = true
     const startX = e.clientX
     const startY = e.clientY
     const startW = img.offsetWidth
@@ -38,6 +45,10 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      // 放開後這一輪的 click 事件不要觸發放大檢視
+      setTimeout(() => {
+        resizingRef.current = false
+      }, 0)
       const patch: Record<string, number> = {}
       if (axis !== 'y') patch.width = Math.round(finalW)
       if (axis !== 'x') patch.height = Math.round(finalH)
@@ -48,7 +59,12 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
   }
 
   return (
-    <NodeViewWrapper className="resizable-image" data-selected={selected ? 'true' : undefined}>
+    <NodeViewWrapper
+      className="resizable-image"
+      data-selected={selected ? 'true' : undefined}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       <img
         ref={imgRef}
         src={node.attrs.src as string}
@@ -58,8 +74,20 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
           height: height ? `${height}px` : undefined,
         }}
         draggable={false}
+        title="點擊放大"
+        onClick={() => {
+          if (resizingRef.current) return
+          setZoomed(true)
+        }}
       />
-      {selected && (
+      {zoomed && (
+        <ImageLightbox
+          src={node.attrs.src as string}
+          alt={(node.attrs.alt as string) ?? ''}
+          onClose={() => setZoomed(false)}
+        />
+      )}
+      {(selected || hovered) && (
         <>
           {/* 右側：拉寬/拉窄；下側：拉長/縮短；右下角：兩者一起（#6） */}
           <span className="resizable-image-handle is-e nodrag" onPointerDown={(e) => startResize(e, 'x')} aria-label="調整圖片寬度" />
