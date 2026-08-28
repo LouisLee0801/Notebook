@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Handle,
   NodeResizeControl,
@@ -18,6 +18,7 @@ import { useBoardHistoryStore } from '../store/useBoardHistoryStore'
 import { boardItemsRepository } from '../db/whiteboardRepository'
 import { tagsOfCard } from './cardTags'
 import { tagColor } from './tagColors'
+import { ImageLightbox } from './ImageLightbox'
 
 export type CardNodeType = Node<
   // collapsed：是否只露標題（存進資料庫，換電腦也保留）
@@ -52,6 +53,8 @@ export const CardNode = memo(function CardNode({ id, data, selected }: NodeProps
   // 收合狀態的真實來源是資料庫（透過節點資料傳進來），不再是 localStorage
   const collapsed = data.collapsed ?? false
   const pushHistory = useBoardHistoryStore((s) => s.push)
+  // 點卡片裡的圖片就放大檢視
+  const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null)
 
   /** 縮放與換色也要能「上一步」（#4） */
   const applySize = useCallback(
@@ -306,11 +309,29 @@ export const CardNode = memo(function CardNode({ id, data, selected }: NodeProps
              nowheel：讓滑鼠滾輪捲動內文而非縮放畫布（#5 長文可上下捲）。 */
           <div
             className="tiptap card-node-body nowheel"
+            // 點在圖片上時不要讓事件傳到節點（否則變成選取/拖曳卡片）
+            onMouseDownCapture={(e) => {
+              if ((e.target as HTMLElement).tagName === 'IMG') e.stopPropagation()
+            }}
+            // 圖片改為可點擊後，要擋掉瀏覽器原生的拖曳圖片行為
+            onDragStart={(e) => {
+              if ((e.target as HTMLElement).tagName === 'IMG') e.preventDefault()
+            }}
+            onClick={(e) => {
+              const target = e.target as HTMLElement
+              if (target.tagName !== 'IMG') return
+              e.stopPropagation()
+              const img = target as HTMLImageElement
+              setZoomed({ src: img.currentSrc || img.src, alt: img.alt })
+            }}
             dangerouslySetInnerHTML={{ __html: html }}
           />
         )}
       </div>
       <Handle type="source" position={Position.Right} className="card-node-handle" />
+      {zoomed && (
+        <ImageLightbox src={zoomed.src} alt={zoomed.alt} onClose={() => setZoomed(null)} />
+      )}
     </>
   )
 })

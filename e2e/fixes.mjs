@@ -358,5 +358,78 @@ await page.waitForTimeout(800)
 if (!(await inFolder()).some((t) => t.includes('白板'))) fail('#1 重新整理後白板不在資料夾裡')
 log('#1 白板資料夾重新整理後仍在（已寫入資料庫）')
 
+
+// ------------------------------------------------------- 卡片圖片放大 ----
+// 白板上點卡片裡的圖片會放大檢視，✕／Esc／點背景都能縮回
+await page.click('[aria-label="新增卡片"]')
+await page.waitForSelector('.title-input')
+await page.locator('.title-input').first().click()
+await page.keyboard.type('有圖的卡片')
+await page.waitForTimeout(400)
+await page.click(BODY)
+await page.evaluate(async () => {
+  const c = document.createElement('canvas')
+  c.width = 200
+  c.height = 120
+  c.getContext('2d').fillRect(0, 0, 200, 120)
+  const blob = await (await fetch(c.toDataURL('image/png'))).blob()
+  const dt = new DataTransfer()
+  dt.items.add(new File([blob], 'test.png', { type: 'image/png' }))
+  document
+    .querySelector('.tiptap:not(.title-input)')
+    .dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+})
+await page.waitForTimeout(900)
+
+await page.click('[aria-label="新增白板"]')
+await page.waitForSelector('.react-flow')
+await page.waitForTimeout(700)
+await page.evaluate(() => {
+  const src = [...document.querySelectorAll('aside li button')].find((b) =>
+    b.textContent.includes('有圖的卡片'),
+  )
+  const dt = new DataTransfer()
+  src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }))
+  const o = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: 700, clientY: 400 }
+  const pane = document.querySelector('.react-flow__pane')
+  pane.dispatchEvent(new DragEvent('dragover', o))
+  pane.dispatchEvent(new DragEvent('drop', o))
+})
+await page.waitForTimeout(1000)
+
+const boardImg = page.locator('.card-node-body img')
+if ((await boardImg.count()) === 0) fail('卡片沒有帶著圖片上板')
+const inCard = await boardImg.first().boundingBox()
+
+await boardImg.first().click()
+await page.waitForTimeout(500)
+const lightbox = page.locator('.image-lightbox')
+if ((await lightbox.count()) === 0) fail('點圖片沒有放大')
+const zoomed = await page.locator('.image-lightbox-img').boundingBox()
+if (zoomed.width <= inCard.width) fail(`放大後沒有變大（${zoomed.width} vs 卡片內 ${inCard.width}）`)
+log(`圖片點擊放大：卡片內 ${Math.round(inCard.width)}px → 放大後 ${Math.round(zoomed.width)}px`)
+
+await page.locator('.image-lightbox-img').click()
+await page.waitForTimeout(300)
+if ((await lightbox.count()) === 0) fail('點圖片本身不應該關閉')
+
+await page.click('[aria-label="關閉圖片"]')
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('按 ✕ 沒有關閉')
+log('按 ✕ 可縮回')
+
+await boardImg.first().click()
+await page.waitForTimeout(400)
+await page.keyboard.press('Escape')
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('Esc 沒有關閉')
+
+await boardImg.first().click()
+await page.waitForTimeout(400)
+await page.locator('.image-lightbox').click({ position: { x: 12, y: 400 } })
+await page.waitForTimeout(400)
+if ((await lightbox.count()) !== 0) fail('點背景沒有關閉')
+log('Esc 與點背景也能縮回')
+
 console.log('\nALL FIX CHECKS PASSED')
 await browser.close()

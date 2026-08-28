@@ -391,8 +391,11 @@
   margin-top: 0.3rem;
 }
 
+/* 圖片可點擊放大；但不讓瀏覽器把它當成可拖曳物件（會干擾拖曳卡片） */
 .card-node-body img {
-  pointer-events: none;
+  cursor: zoom-in;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 .card-node-handle {
@@ -1010,4 +1013,48 @@
 .board-icon {
   color: #6366f1;
   font-size: 0.95em;
+}
+
+/* ---- 圖片放大檢視 ---- */
+
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem;
+  background: rgb(17 24 39 / 0.82);
+  cursor: zoom-out;
+}
+
+.image-lightbox-img {
+  /* 實際尺寸由元件依原始比例算出（貼合螢幕、最多放大 3 倍）；這裡只設上限 */
+  max-width: 92vw;
+  max-height: 92vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 0.4rem;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
+  cursor: default;
+}
+
+.image-lightbox-close {
+  position: absolute;
+  top: 1rem;
+  right: 1.25rem;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.14);
+  color: white;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.image-lightbox-close:hover {
+  background: rgb(255 255 255 / 0.28);
 }
