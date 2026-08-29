@@ -29,6 +29,7 @@ import { SectionNode, type SectionNodeType } from './SectionNode'
 import { StickyNode, type StickyNodeType } from './StickyNode'
 import { FloatingEdge } from './FloatingEdge'
 import { CardEditor } from './CardEditor'
+import { isEditingContext } from './deleteGuard'
 
 const nodeTypes = { card: CardNode, section: SectionNode, sticky: StickyNode }
 const edgeTypes = { floating: FloatingEdge }
@@ -124,7 +125,7 @@ function Canvas({ boardId }: { boardId: string }) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   // move-together 需要區域拖曳前的位置與大小
   const sectionsRef = useRef(new Map<string, Section>())
-  const { screenToFlowPosition, getViewport, setViewport } = useReactFlow()
+  const { screenToFlowPosition, getViewport, setViewport, deleteElements } = useReactFlow()
 
   // #4 上一步；#6 框選模式（拖曳即框選，而不是平移畫布）
   const pushHistory = useBoardHistoryStore((s) => s.push)
@@ -667,6 +668,24 @@ function Canvas({ boardId }: { boardId: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Delete/Backspace：只刪掉白板上選取的卡片與連線。
+  // 在卡片編輯器裡選到圖片、或圖片放大檢視開著時按刪除鍵，不該把整張卡片從白板刪掉，
+  // 所以 ReactFlow 的內建刪除鍵已關閉（deleteKeyCode={null}），改由這裡判斷情境。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return
+      const lightboxOpen = !!document.querySelector('.image-lightbox')
+      if (isEditingContext(e.target, document.activeElement, lightboxOpen)) return
+      const nodesToDelete = nodes.filter((n) => n.selected)
+      const edgesToDelete = edges.filter((edge) => edge.selected)
+      if (nodesToDelete.length === 0 && edgesToDelete.length === 0) return
+      e.preventDefault()
+      void deleteElements({ nodes: nodesToDelete, edges: edgesToDelete })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [nodes, edges, deleteElements])
+
   // #8/#14 點白板空白處：關閉編輯視窗、取消選取，但停留在白板
   const handlePaneClick = useCallback(() => {
     setEditingCardId(null)
@@ -860,7 +879,8 @@ function Canvas({ boardId }: { boardId: string }) {
           // 放大吸附半徑：放開時只要落在卡片本體，就近吸附到該卡片的連接點（#1 不必對準端點）
           connectionRadius={240}
           zoomOnDoubleClick={false}
-          deleteKeyCode={['Backspace', 'Delete']}
+          // Delete/Backspace 交給下方自訂處理：在編輯器／圖片放大檢視中按刪除鍵不該刪掉整張卡片
+          deleteKeyCode={null}
           fitView
           minZoom={0.1}
           proOptions={{ hideAttribution: true }}
@@ -871,7 +891,7 @@ function Canvas({ boardId }: { boardId: string }) {
       </div>
 
       {editingCard && (
-        <div className="flex w-96 shrink-0 flex-col border-l border-gray-200 bg-white">
+        <div className="board-card-editor flex w-96 shrink-0 flex-col border-l border-gray-200 bg-white">
           <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
             <span className="text-xs font-semibold text-gray-500">編輯卡片</span>
             <button

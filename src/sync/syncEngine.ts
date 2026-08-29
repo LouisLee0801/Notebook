@@ -4,6 +4,10 @@
 // 本檔把每筆本地變更記進 outbox 佇列推上 Supabase（LWW），
 // 並透過 Realtime 訂閱把其他裝置的變更套回本地。
 //
+// 刪除的傳播：hook 會把刪除記進 outbox 推成遠端 delete；若對方電腦當下沒開著，
+// 就靠啟動時的 initialSync —— 每列同步成功後會留下 syncedKeys 印記，
+// 「本地有、雲端沒有」時用印記分辨是別台刪掉的（本地跟著刪）還是本地離線新增的（補傳）。
+//
 // 已知限制（單人量級可接受）：outbox 記的是「鍵」，推送時讀當下整列；
 // hook 與 outbox 寫入之間若剛好關閉分頁，該筆變更會等下次啟動的
 // 首次同步補傳（僅補「遠端沒有的列」；同鍵較新的本地修改需再編輯一次）。
@@ -61,6 +65,36 @@ function dexieKey(spec: TableSpec, key: Record<string, string>): string | string
   return spec.keys.length === 1 ? key[spec.keys[0]] : spec.keys.map((k) => key[k])
 }
 
+/** syncedKeys / outbox 共用的字串鍵 */
+function markKey(table: string, key: Record<string, string>): string {
+  return `${table}:${JSON.stringify(key)}`
+}
+
+/**
+ * 「本地有、雲端沒有」的列該怎麼處理：
+ *   * 本地還有沒推上去的修改 → 以本地為準，補傳
+ *   * 曾經同步成功過（有印記） → 是別台電腦刪掉的，本地跟著刪
+ *   * 從沒同步過 → 離線期間新增的，補傳
+ *
+ * 抽成純函式方便測試；沒有印記時一律補傳，所以升級後的第一次同步不會誤刪任何東西。
+ */
+export function classifyMissing<T>(
+  rows: T[],
+  markOf: (row: T) => string,
+  isPending: (mark: string) => boolean,
+  wasSynced: (mark: string) => boolean,
+): { toUpload: T[]; toDeleteLocally: T[] } {
+  const toUpload: T[] = []
+  const toDeleteLocally: T[] = []
+  for (const row of rows) {
+    const mark = markOf(row)
+    if (isPending(mark)) toUpload.push(row)
+    else if (wasSynced(mark)) toDeleteLocally.push(row)
+    else toUpload.push(row)
+  }
+  return { toUpload, toDeleteLocally }
+}
+
 class SyncEngine {
   private session: Session | null = null
   private clientId = ''
@@ -112,6 +146,7 @@ class SyncEngine {
   async start(session: Session) {
     this.session = session
     this.registerHooks()
+    await this.resetMarksOnAccountChange(session)
     window.addEventListener('online', this.onOnline)
     this.timer ??= setInterval(() => void this.flush(), 30_000)
     await this.initialSync()
@@ -130,28 +165,71 @@ class SyncEngine {
 
   private onOnline = () => void this.flush()
 
-  /** 首次/每次登入：拉全部資料合併進本地，再補傳遠端沒有的本地列 */
+  /**
+   * 換帳號登入時清掉同步印記：印記是對「上一個帳號的雲端」才成立的，
+   * 留著會把新帳號雲端沒有的本地資料誤判成「已被刪除」。
+   */
+  private async resetMarksOnAccountChange(session: Session) {
+    const KEY = 'notebook-synced-user'
+    let previous: string | null = null
+    try {
+      previous = localStorage.getItem(KEY)
+    } catch {
+      // 隱私模式讀不到就當作沒同步過
+    }
+    if (previous !== session.user.id) {
+      await db.syncedKeys.clear()
+      try {
+        localStorage.setItem(KEY, session.user.id)
+      } catch {
+        // 寫不進去頂多下次再清一次，不影響正確性
+      }
+    }
+  }
+
+  /** 一次拉完一張表（Supabase 單次 select 上限 1000 列，一定要分頁，否則會誤判成被刪除） */
+  private async pullAll(spec: TableSpec): Promise<{ rows: Row[]; error: string | null }> {
+    const PAGE = 1000
+    const rows: Row[] = []
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase
+        .from(spec.name)
+        .select('*')
+        .order(spec.keys[0], { ascending: true })
+        .range(from, from + PAGE - 1)
+      if (error) return { rows: [], error: error.message }
+      const batch = (data ?? []) as Row[]
+      rows.push(...batch)
+      if (batch.length < PAGE) return { rows, error: null }
+    }
+  }
+
+  /** 首次/每次登入：拉全部資料合併進本地，補傳本地新增的、並套用別台的刪除 */
   private async initialSync() {
     const pending = await db.outbox.toArray()
-    const pendingKeys = new Set(pending.map((p) => `${p.table}:${JSON.stringify(p.key)}`))
+    const pendingKeys = new Set(pending.map((p) => markKey(p.table, p.key)))
+    const syncedKeys = new Set((await db.syncedKeys.toArray()).map((r) => r.k))
 
     for (const spec of TABLES) {
-      const { data, error } = await supabase.from(spec.name).select('*')
+      const { rows: remoteRows, error } = await this.pullAll(spec)
       if (error) {
-        console.warn(`[sync] pull ${spec.name} 失敗：`, error.message)
+        // 拉不完整就什麼都不做：半套資料會把還在雲端的列誤判成被刪除
+        console.warn(`[sync] pull ${spec.name} 失敗：`, error)
         continue
       }
       const table = db.table(spec.name)
       const remoteKeys = new Set<string>()
+      const marks: string[] = []
       this.applyingRemote = true
       try {
-        for (const raw of (data ?? []) as Row[]) {
+        for (const raw of remoteRows) {
           const row = { ...raw }
           delete row.user_id
           delete row.client_id
           const key = keyOf(spec, row)
           remoteKeys.add(JSON.stringify(key))
-          if (pendingKeys.has(`${spec.name}:${JSON.stringify(key)}`)) continue // 本地有未推送修改
+          marks.push(markKey(spec.name, key))
+          if (pendingKeys.has(markKey(spec.name, key))) continue // 本地有未推送修改
           if (spec.lww) {
             const local = (await table.get(dexieKey(spec, key))) as Row | undefined
             if (local && Number(local[spec.lww]) > Number(row[spec.lww])) continue
@@ -161,12 +239,34 @@ class SyncEngine {
       } finally {
         this.applyingRemote = false
       }
-      // 本地有、遠端沒有 → 補傳（含第一次登入時的既有離線資料）
+      await db.syncedKeys.bulkPut(marks.map((k) => ({ k })))
+      for (const k of marks) syncedKeys.add(k)
+
+      // 本地有、遠端沒有：可能是別台刪掉的，也可能是本地離線新增還沒上傳
       const locals = (await table.toArray()) as Row[]
       const missing = locals.filter((row) => !remoteKeys.has(JSON.stringify(keyOf(spec, row))))
-      if (missing.length > 0) {
+      const { toUpload, toDeleteLocally } = classifyMissing(
+        missing,
+        (row) => markKey(spec.name, keyOf(spec, row)),
+        (mark) => pendingKeys.has(mark),
+        (mark) => syncedKeys.has(mark),
+      )
+
+      if (toDeleteLocally.length > 0) {
+        this.applyingRemote = true
+        try {
+          for (const row of toDeleteLocally) {
+            const key = keyOf(spec, row)
+            await table.delete(dexieKey(spec, key))
+            await db.syncedKeys.delete(markKey(spec.name, key))
+          }
+        } finally {
+          this.applyingRemote = false
+        }
+      }
+      if (toUpload.length > 0) {
         await db.outbox.bulkAdd(
-          missing.map((row) => ({ table: spec.name, op: 'upsert' as const, key: keyOf(spec, row) })),
+          toUpload.map((row) => ({ table: spec.name, op: 'upsert' as const, key: keyOf(spec, row) })),
         )
       }
     }
@@ -192,6 +292,7 @@ class SyncEngine {
           if (entry.op === 'delete') {
             const { error } = await supabase.from(spec.name).delete().match(entry.key)
             if (error) throw error
+            await db.syncedKeys.delete(markKey(entry.table, entry.key))
           } else {
             const row = (await db.table(spec.name).get(dexieKey(spec, entry.key))) as Row | undefined
             if (row) {
@@ -200,6 +301,8 @@ class SyncEngine {
                 onConflict: spec.keys.length === 1 ? spec.keys[0] : `user_id,${spec.keys.join(',')}`,
               })
               if (error) throw error
+              // 推上去了才留印記：之後若雲端不見了，就知道是別台刪的
+              await db.syncedKeys.put({ k: markKey(entry.table, entry.key) })
             }
           }
           await db.outbox.delete(entry.seq!)
@@ -233,14 +336,18 @@ class SyncEngine {
       if (payload.eventType === 'DELETE') {
         const old = payload.old as Row
         if (old.client_id === this.clientId) return
-        await table.delete(dexieKey(spec, keyOf(spec, old)))
+        const key = keyOf(spec, old)
+        await table.delete(dexieKey(spec, key))
+        await db.syncedKeys.delete(markKey(spec.name, key))
       } else {
         const row = { ...(payload.new as Row) }
         if (row.client_id === this.clientId) return
         delete row.user_id
         delete row.client_id
+        const key = keyOf(spec, row)
+        await db.syncedKeys.put({ k: markKey(spec.name, key) })
         if (spec.lww) {
-          const local = (await table.get(dexieKey(spec, keyOf(spec, row)))) as Row | undefined
+          const local = (await table.get(dexieKey(spec, key))) as Row | undefined
           if (local && Number(local[spec.lww]) > Number(row[spec.lww])) return
         }
         await table.put(row)

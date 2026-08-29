@@ -309,9 +309,13 @@ export const CardNode = memo(function CardNode({ id, data, selected }: NodeProps
              nowheel：讓滑鼠滾輪捲動內文而非縮放畫布（#5 長文可上下捲）。 */
           <div
             className="tiptap card-node-body nowheel"
-            // 點在圖片上時不要讓事件傳到節點（否則變成選取/拖曳卡片）
+            // 點在圖片上時不要讓事件傳到節點（否則變成選取/拖曳卡片，
+            // 接著按 Delete 就會把整張卡片一起刪掉）。
+            // React 的合成事件掛在根節點，要一併擋原生事件才攔得住 React Flow 的拖曳監聽。
             onMouseDownCapture={(e) => {
-              if ((e.target as HTMLElement).tagName === 'IMG') e.stopPropagation()
+              if ((e.target as HTMLElement).tagName !== 'IMG') return
+              e.stopPropagation()
+              e.nativeEvent.stopPropagation()
             }}
             // 圖片改為可點擊後，要擋掉瀏覽器原生的拖曳圖片行為
             onDragStart={(e) => {
