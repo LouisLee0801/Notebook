@@ -29,7 +29,8 @@ import { SectionNode, type SectionNodeType } from './SectionNode'
 import { StickyNode, type StickyNodeType } from './StickyNode'
 import { FloatingEdge } from './FloatingEdge'
 import { CardEditor } from './CardEditor'
-import { isEditingContext } from './deleteGuard'
+import { isBoardDeleteTarget, isEditingContext } from './deleteGuard'
+import { lastPointerTarget } from './lastPointer'
 
 const nodeTypes = { card: CardNode, section: SectionNode, sticky: StickyNode }
 const edgeTypes = { floating: FloatingEdge }
@@ -671,11 +672,15 @@ function Canvas({ boardId }: { boardId: string }) {
   // Delete/Backspace：只刪掉白板上選取的卡片與連線。
   // 在卡片編輯器裡選到圖片、或圖片放大檢視開著時按刪除鍵，不該把整張卡片從白板刪掉，
   // 所以 ReactFlow 的內建刪除鍵已關閉（deleteKeyCode={null}），改由這裡判斷情境。
+  //
+  // 光看選取狀態不夠：關掉圖片放大檢視時，焦點會回到節點而讓卡片重新被選取，
+  // 所以還要看「最後按下的是不是白板本身」。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return
       const lightboxOpen = !!document.querySelector('.image-lightbox')
       if (isEditingContext(e.target, document.activeElement, lightboxOpen)) return
+      if (!isBoardDeleteTarget(lastPointerTarget())) return
       const nodesToDelete = nodes.filter((n) => n.selected)
       const edgesToDelete = edges.filter((edge) => edge.selected)
       if (nodesToDelete.length === 0 && edgesToDelete.length === 0) return

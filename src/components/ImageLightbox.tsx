@@ -43,6 +43,16 @@ export function ImageLightbox({
     setOffset({ x: 0, y: 0 })
   }
 
+  // 關閉後把焦點還給原本的地方（通常是卡片編輯器）：
+  // 放大檢視只是暫時蓋上來，不該把焦點留在空無一物的 body，
+  // 否則關掉後想按 Delete 刪這張圖片會沒有反應。
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    return () => {
+      if (previous && document.contains(previous)) previous.focus?.()
+    }
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

@@ -299,9 +299,11 @@ log('M3: journal opens with today entry')
 // #5 Journey：頂部日期導覽（本週＋下週），點日期建立/開啟該天
 await page.waitForSelector('text=本週與下週')
 {
-  const firstDay = page.locator('.grid.grid-cols-7 button[aria-label]').first()
-  const picked = await firstDay.getAttribute('aria-label')
-  await firstDay.click()
+  // 取最後一格（下週最後一天）：一定是空白日。
+  // 用第一格會在「今天剛好是每週第一天」時抓到今天，那天已經有日誌，測試就會假失敗。
+  const emptyDay = page.locator('.grid.grid-cols-7 button[aria-label]').last()
+  const picked = await emptyDay.getAttribute('aria-label')
+  await emptyDay.click()
   // 點選後該日期格變成選中樣式（深底白字）
   await page.waitForSelector(`.grid.grid-cols-7 button[aria-label="${picked}"].bg-gray-900`)
   // 該天的日誌區段標題出現（YYYY年M月D日）

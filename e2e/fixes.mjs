@@ -491,44 +491,87 @@ if ((await lightbox.count()) !== 0) fail('右側面板放大檢視點空白沒�
 log('白板右側編輯面板的圖片也可點擊放大、滾輪縮放')
 
 // ------------------------------------------------ 刪除鍵不再誤刪整張卡片 ----
-// 在卡片編輯器裡點到圖片後按 Delete，只該處理圖片，不該把整張卡片從白板刪掉。
-const cardsBefore = await page.locator('.react-flow__node-card').count()
+// 只要使用者最後碰的是圖片（或放大檢視、右側編輯面板），Delete 就不該動到白板上的卡片。
+// 特別注意兩件事：
+//   * 關掉放大檢視時焦點會回到節點，React Flow 會把卡片重新選起來，
+//     所以「有沒有被選取」不能當判斷依據，得看最後按下的是不是白板本身。
+//   * 側邊欄的「批量刪除已多選卡片」也掛在 window 上，在白板按 Delete
+//     同樣會被它接走（本段前面剛好留有多選狀態，正好一併測到）。
+const cardCount = () => page.locator('.react-flow__node-card').count()
+const cardsBefore = await cardCount()
 if (cardsBefore === 0) fail('白板上沒有卡片可測刪除鍵')
 
-// (1) 直接點白板卡片上的圖片：不該順手把卡片選起來，按 Delete 也不該刪卡片
-await page.locator('.card-node-body img').first().click()
-await page.waitForTimeout(400)
-if ((await lightbox.count()) === 0) fail('白板卡片點圖片沒有放大')
-await page.keyboard.press('Delete')
-await page.waitForTimeout(500)
-if ((await page.locator('.react-flow__node-card').count()) !== cardsBefore)
-  fail('點白板卡片裡的圖片後按 Delete，整張卡片被刪掉了')
-await page.keyboard.press('Escape')
-await page.waitForTimeout(300)
-if ((await page.locator('.react-flow__node-card.selected').count()) !== 0)
-  fail('點圖片不該把整張卡片選起來')
-log('點白板卡片裡的圖片按 Delete：卡片不會被刪掉')
+const closeBy = {
+  '✕': async () => page.click('[aria-label="關閉圖片"]'),
+  Esc: async () => page.keyboard.press('Escape'),
+  點空白處: async () => lightbox.click({ position: { x: 10, y: 450 } }),
+}
 
-// (2) 卡片已被選取時，在右側編輯面板點圖片放大，Delete 一樣不能刪卡片
-await page.locator('.card-node-title').first().click()
-await page.waitForTimeout(200)
-await drawerImg.first().click()
-await page.waitForTimeout(400)
-if ((await lightbox.count()) === 0) fail('編輯面板的圖片沒有放大')
-await page.keyboard.press('Delete')
-await page.waitForTimeout(400)
+async function expectCardSurvives(label, setup) {
+  await page.locator('.react-flow__pane').click({ position: { x: 60, y: 60 } })
+  await page.waitForTimeout(300)
+  await setup()
+  await page.keyboard.press('Delete')
+  await page.waitForTimeout(500)
+  if ((await cardCount()) !== cardsBefore) fail(`${label}：卡片被誤刪了`)
+  log(label)
+}
+
+// 放大檢視開著時按 Delete：什麼都不該發生
+await expectCardSurvives('放大檢視開著時按 Delete：卡片與檢視都還在', async () => {
+  await page.locator('.card-node-body img').first().click()
+  await page.waitForTimeout(400)
+  if ((await lightbox.count()) === 0) fail('白板卡片點圖片沒有放大')
+})
 if ((await lightbox.count()) === 0) fail('放大檢視時按 Delete 不該把檢視關掉')
-if ((await page.locator('.react-flow__node-card').count()) !== cardsBefore)
-  fail('放大檢視時按 Delete 竟然把卡片刪掉了')
-log('圖片放大檢視中按 Delete：卡片不會被刪掉')
+await closeBy.Esc()
+await page.waitForTimeout(300)
 
-await page.keyboard.press('Escape')
+// 三種關閉方式關掉放大檢視後，緊接著按 Delete 都不該刪卡片
+for (const [how, close] of Object.entries(closeBy)) {
+  await expectCardSurvives(`白板卡片點圖片、用「${how}」關閉後按 Delete：卡片還在`, async () => {
+    await page.locator('.card-node-body img').first().click()
+    await page.waitForTimeout(400)
+    await close()
+    await page.waitForTimeout(400)
+  })
+}
+
+// 卡片本來就被選取時更容易誤刪，一樣不能刪
+await expectCardSurvives('卡片已選取時點它的圖片再關閉，按 Delete：卡片還在', async () => {
+  await page.locator('.card-node-title').first().click()
+  await page.waitForTimeout(300)
+  await page.locator('.card-node-body img').first().click()
+  await page.waitForTimeout(400)
+  await closeBy['✕']()
+  await page.waitForTimeout(400)
+})
+
+// 右側「編輯卡片」面板裡的圖片（使用者回報的情境）
+for (const how of ['✕', '點空白處']) {
+  await expectCardSurvives(`右側編輯面板點圖片、用「${how}」關閉後按 Delete：卡片還在`, async () => {
+    await page.locator('.card-node-title').first().dblclick()
+    await page.waitForSelector('text=編輯卡片')
+    await page.waitForTimeout(600)
+    await page.locator('.board-card-editor .resizable-image img').first().click()
+    await page.waitForTimeout(400)
+    await closeBy[how]()
+    await page.waitForTimeout(400)
+  })
+}
+
+// 在編輯器裡選到圖片按 Delete：該刪的是圖片，不是卡片
+await page.locator('.card-node-title').first().dblclick()
+await page.waitForSelector('text=編輯卡片')
+await page.waitForTimeout(600)
+await page.locator('.board-card-editor .resizable-image img').first().click()
+await page.waitForTimeout(400)
+await closeBy.Esc()
 await page.waitForTimeout(300)
 await page.keyboard.press('Delete')
 await page.waitForTimeout(500)
-if ((await page.locator('.react-flow__node-card').count()) !== cardsBefore)
-  fail('在編輯器中選到圖片按 Delete，整張卡片被刪掉了')
-if ((await page.locator('.w-96 .resizable-image img').count()) !== 0)
+if ((await cardCount()) !== cardsBefore) fail('在編輯器中選到圖片按 Delete，整張卡片被刪掉了')
+if ((await page.locator('.board-card-editor .resizable-image img').count()) !== 0)
   fail('在編輯器中選到圖片按 Delete，圖片沒有被刪掉')
 log('編輯器中選到圖片按 Delete：只刪圖片，卡片留在白板上')
 
@@ -539,8 +582,7 @@ await page.locator('.card-node-title').first().click()
 await page.waitForTimeout(300)
 await page.keyboard.press('Delete')
 await page.waitForTimeout(500)
-if ((await page.locator('.react-flow__node-card').count()) !== cardsBefore - 1)
-  fail('選取白板卡片後按 Delete 沒有刪除卡片')
+if ((await cardCount()) !== cardsBefore - 1) fail('選取白板卡片後按 Delete 沒有刪除卡片')
 log('白板上選取卡片按 Delete：照常刪除')
 
 console.log('\nALL FIX CHECKS PASSED')

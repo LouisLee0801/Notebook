@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isEditingContext } from './deleteGuard'
+import { isBoardDeleteTarget, isEditingContext, isLibraryDeleteTarget } from './deleteGuard'
 
 const el = (tagName: string, opts: { editable?: boolean; inside?: boolean } = {}) => ({
   tagName,
@@ -34,5 +34,49 @@ describe('isEditingContext', () => {
 
   it('target 為 null 也不會爆', () => {
     expect(isEditingContext(null, null, false)).toBe(false)
+  })
+})
+
+// closest 的假實作：inside 列出這個元素「位於哪些容器內」
+const node = (tagName: string, inside: string[] = []) => ({
+  tagName,
+  isContentEditable: false,
+  closest: (sel: string) => (inside.some((c) => sel.includes(c)) ? {} : null),
+})
+
+describe('isBoardDeleteTarget', () => {
+  it('最後點的是白板卡片 → 刪白板上的項目', () => {
+    expect(isBoardDeleteTarget(node('DIV', ['.react-flow']))).toBe(true)
+  })
+
+  it('最後點的是卡片裡的圖片 → 不刪卡片', () => {
+    expect(isBoardDeleteTarget(node('IMG', ['.react-flow']))).toBe(false)
+  })
+
+  it('最後點的是圖片放大檢視（含 ✕ 與空白處）→ 不刪卡片', () => {
+    expect(isBoardDeleteTarget(node('BUTTON', ['.image-lightbox']))).toBe(false)
+  })
+
+  it('最後點的是右側編輯卡片面板 → 不刪卡片', () => {
+    expect(isBoardDeleteTarget(node('DIV', ['.board-card-editor']))).toBe(false)
+  })
+
+  it('最後點的在白板之外（側邊欄）→ 不刪白板項目', () => {
+    expect(isBoardDeleteTarget(node('DIV', []))).toBe(false)
+  })
+})
+
+describe('isLibraryDeleteTarget', () => {
+  it('在卡片庫那側點過東西 → 可批量刪除', () => {
+    expect(isLibraryDeleteTarget(node('DIV', []))).toBe(true)
+  })
+
+  it('人在白板上 → 不該連帶刪掉卡片庫勾選的卡片', () => {
+    expect(isLibraryDeleteTarget(node('DIV', ['.react-flow']))).toBe(false)
+  })
+
+  it('放大檢視與卡片編輯面板也不算', () => {
+    expect(isLibraryDeleteTarget(node('BUTTON', ['.image-lightbox']))).toBe(false)
+    expect(isLibraryDeleteTarget(node('DIV', ['.board-card-editor']))).toBe(false)
   })
 })

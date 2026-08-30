@@ -6,6 +6,8 @@ import { useJournalStore } from '../store/useJournalStore'
 import { useTagStore } from '../store/useTagStore'
 import { useFolderStore } from '../store/useFolderStore'
 import { useBoardNotesStore } from '../store/useBoardNotesStore'
+import { isLibraryDeleteTarget } from './deleteGuard'
+import { lastPointerTarget } from './lastPointer'
 import { useCardSelectionStore } from '../store/useCardSelectionStore'
 import { useAuthStore } from '../store/useAuthStore'
 import { syncConfigured } from '../sync/supabaseClient'
@@ -412,13 +414,16 @@ export function Sidebar() {
   const clearSelection = useCardSelectionStore((s) => s.clear)
   const deleteCards = useCardStore((s) => s.deleteCards)
 
-  // Delete 鍵批量刪除已多選卡片（焦點不在輸入/編輯器時才觸發）
+  // Delete 鍵批量刪除已多選卡片（焦點不在輸入/編輯器時才觸發）。
+  // 也要排除「人在白板上」的情況：在白板按 Delete 是要刪白板上的東西，
+  // 不該順手把卡片庫裡勾選的卡片丟進垃圾桶。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Delete') return
       if (useCardSelectionStore.getState().selected.size === 0) return
       const el = document.activeElement as HTMLElement | null
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
+      if (!isLibraryDeleteTarget(lastPointerTarget())) return
       const ids = [...useCardSelectionStore.getState().selected]
       if (window.confirm(`要刪除選取的 ${ids.length} 張卡片嗎？（會移到垃圾桶）`)) {
         void deleteCards(ids)

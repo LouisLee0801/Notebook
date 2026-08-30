@@ -12,6 +12,15 @@ interface ElementLike {
 
 const INPUT_TAGS = ['INPUT', 'TEXTAREA', 'SELECT']
 
+/** 放大檢視與白板右側的卡片編輯面板：都不算「在操作白板」 */
+const NON_BOARD = '.image-lightbox, .board-card-editor'
+
+function asElement(el: unknown): ElementLike | null {
+  if (!el || typeof el !== 'object') return null
+  const node = el as ElementLike
+  return typeof node.closest === 'function' ? node : null
+}
+
 /** 焦點所在的編輯情境；命中任一個就代表刪除鍵不屬於白板 */
 export const EDITING_SELECTOR = [
   'input',
@@ -31,6 +40,34 @@ function isEditingElement(el: unknown): boolean {
   if (node.isContentEditable === true) return true
   if (typeof node.closest === 'function' && node.closest(EDITING_SELECTOR)) return true
   return false
+}
+
+/**
+ * 這個 Delete 該不該作用在白板上？判斷依據是「使用者最後按下的是哪個東西」。
+ *
+ * 只看選取狀態不夠：點卡片裡的圖片放大、再關掉放大檢視時，React Flow 會因為
+ * 焦點回到節點而重新選取那張卡片，接著按 Delete 就把卡片刪了——
+ * 但使用者的意思明明是「刪這張圖」。所以改成：最後點的必須是白板本身
+ * （空白處、卡片、連線），點圖片、放大檢視、右側編輯面板都不算。
+ */
+export function isBoardDeleteTarget(el: unknown): boolean {
+  const node = asElement(el)
+  if (!node) return false
+  if (node.tagName === 'IMG') return false
+  if (node.closest!(NON_BOARD)) return false
+  return !!node.closest!('.react-flow')
+}
+
+/**
+ * 卡片庫的批量刪除（側邊欄多選）該不該作用？
+ * 反過來判斷：最後點的不能是白板、圖片、放大檢視或卡片編輯器——
+ * 在白板上按 Delete 不該把卡片庫裡勾選的卡片一起丟進垃圾桶。
+ */
+export function isLibraryDeleteTarget(el: unknown): boolean {
+  const node = asElement(el)
+  if (!node) return false
+  if (node.tagName === 'IMG') return false
+  return !node.closest!(`${NON_BOARD}, .react-flow`)
 }
 
 /**
