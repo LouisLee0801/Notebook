@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Background,
   ConnectionMode,
@@ -29,6 +29,7 @@ import { SectionNode, type SectionNodeType } from './SectionNode'
 import { StickyNode, type StickyNodeType } from './StickyNode'
 import { FloatingEdge } from './FloatingEdge'
 import { CardEditor } from './CardEditor'
+import { CardPicker } from './CardPicker'
 import { isBoardDeleteTarget, isEditingContext } from './deleteGuard'
 import { lastPointerTarget } from './lastPointer'
 
@@ -128,7 +129,8 @@ function Canvas({ boardId }: { boardId: string }) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   // move-together 需要區域拖曳前的位置與大小
   const sectionsRef = useRef(new Map<string, Section>())
-  const { screenToFlowPosition, getViewport, setViewport, deleteElements, fitView } = useReactFlow()
+  const { screenToFlowPosition, flowToScreenPosition, getViewport, setViewport, deleteElements, fitView } =
+    useReactFlow()
 
   // #4 上一步；#6 框選模式（拖曳即框選，而不是平移畫布）
   const pushHistory = useBoardHistoryStore((s) => s.push)
@@ -550,17 +552,80 @@ function Canvas({ boardId }: { boardId: string }) {
     [boardId, pushHistory, setEdges],
   )
 
-  // #6 從卡片的連接點拉出後，放開時只要落在任一張卡片上就連線（不必精準對到端點）
+  /**
+   * 建立一張新卡片放在 (x, y)，並從 fromNodeId 連一條線過去。
+   * 卡片與連線算同一個動作：上一步一次就一起撤回。
+   */
+  const addConnectedCard = useCallback(
+    async (fromNodeId: string, cardId: string, x: number, y: number, label: string) => {
+      const instance = await boardItemsRepository.addInstance(boardId, cardId, x, y)
+      const edge: BoardEdge = {
+        id: crypto.randomUUID(),
+        whiteboardId: boardId,
+        fromInstanceId: fromNodeId,
+        toInstanceId: instance.id,
+        label: null,
+        arrow: 'forward',
+      }
+      await boardItemsRepository.addEdge(edge)
+      setNodes((nds) => [...nds, toCardNode(instance)])
+      setEdges((eds) => [...eds, toFlowEdge(edge)])
+      pushHistory({
+        label,
+        undo: () => {
+          // removeInstance 會連帶清掉接在它身上的線
+          void boardItemsRepository.removeInstance(instance.id)
+          setNodes((nds) => nds.filter((n) => n.id !== instance.id))
+          setEdges((eds) => eds.filter((e) => e.id !== edge.id))
+        },
+        redo: () => {
+          void boardItemsRepository.putInstance(instance).then(() => boardItemsRepository.putEdge(edge))
+          setNodes((nds) => [...nds, toCardNode(instance)])
+          setEdges((eds) => [...eds, toFlowEdge(edge)])
+        },
+      })
+      return instance
+    },
+    [boardId, pushHistory, setEdges, setNodes],
+  )
+
+  // 拉線起點的螢幕座標：用來分辨「真的拉了一段」和「只是點了一下連接點」
+  const connectStartRef = useRef<{ x: number; y: number } | null>(null)
+  const handleConnectStart = useCallback((event: MouseEvent | TouchEvent) => {
+    const point = 'touches' in event ? event.touches[0] : event
+    connectStartRef.current = point ? { x: point.clientX, y: point.clientY } : null
+  }, [])
+
+  // 從卡片的連接點拉線後放開：
+  //   * 落在另一張卡片上 → 連線（不必精準對到端點，#6）
+  //   * 落在空白處 → 直接生出一張已連好的新卡片，想法可以一路往外長
   const handleConnectEnd = useCallback(
     (event: MouseEvent | TouchEvent, connectionState: FinalConnectionState) => {
-      // 已經連到某個端點就交給 onConnect 處理，這裡只補「落在卡片本體」的情況
+      // 已經連到某個端點就交給 onConnect 處理
       if (connectionState.isValid) return
       const fromNode = connectionState.fromNode
       if (!fromNode || fromNode.type !== 'card') return
       const point = 'changedTouches' in event ? event.changedTouches[0] : event
       const dropEl = document.elementFromPoint(point.clientX, point.clientY) as HTMLElement | null
       const targetId = dropEl?.closest('.react-flow__node')?.getAttribute('data-id')
-      if (!targetId || targetId === fromNode.id) return
+
+      if (!targetId) {
+        // 只有落在畫布空白處才算（工具列、小地圖、編輯面板上放開都不建立）
+        if (!dropEl?.classList.contains('react-flow__pane')) return
+        const start = connectStartRef.current
+        const dragged = start ? Math.hypot(point.clientX - start.x, point.clientY - start.y) : 0
+        if (dragged < 60) return // 幾乎沒拉開：當作誤觸
+        const pos = screenToFlowPosition({ x: point.clientX, y: point.clientY })
+        void (async () => {
+          const card = await createCardInStore()
+          // 新卡片的上緣中央對準放開的位置
+          await addConnectedCard(fromNode.id, card.id, pos.x - 140, pos.y, '拉線新增卡片')
+          setEditingCardId(card.id)
+        })()
+        return
+      }
+
+      if (targetId === fromNode.id) return
       const targetNode = nodes.find((n) => n.id === targetId)
       if (!targetNode || targetNode.type !== 'card') return
       // 避免重複連線
@@ -568,7 +633,7 @@ function Canvas({ boardId }: { boardId: string }) {
       if (exists) return
       handleConnect({ source: fromNode.id, target: targetId, sourceHandle: null, targetHandle: null })
     },
-    [nodes, edges, handleConnect],
+    [nodes, edges, handleConnect, screenToFlowPosition, createCardInStore, addConnectedCard],
   )
 
   const handleEdgeDoubleClick = useCallback(
@@ -613,6 +678,101 @@ function Canvas({ boardId }: { boardId: string }) {
       setEditingCardId(card.id)
     },
     [createCardInStore, addInstance],
+  )
+
+  /** 在 (x, y) 附近找一塊沒被卡片或便利貼佔住的位置（由近到遠一圈圈找） */
+  const freeSpotNear = useCallback(
+    (x: number, y: number, w = 280, h = 140) => {
+      const overlaps = (tx: number, ty: number) =>
+        nodes.some((n) => {
+          if (n.type === 'section') return false // 區域是容器，卡片本來就可以放進去
+          const size = nodeSize(n)
+          return (
+            n.position.x < tx + w + 20 &&
+            n.position.x + size.width + 20 > tx &&
+            n.position.y < ty + h + 20 &&
+            n.position.y + size.height + 20 > ty
+          )
+        })
+      if (!overlaps(x, y)) return { x, y }
+      const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+      for (let ring = 1; ring <= 8; ring += 1) {
+        for (const [dx, dy] of dirs) {
+          const tx = x + dx * ring * (w + 40)
+          const ty = y + dy * ring * (h + 40)
+          if (!overlaps(tx, ty)) return { x: tx, y: ty }
+        }
+      }
+      return { x, y }
+    },
+    [nodes],
+  )
+
+  // 加入既有卡片：搜尋後放到畫面中央；中央已經有東西就放到旁邊的空位，不蓋住原有的卡片
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const placedCards = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const n of nodes) {
+      if (n.type === 'card' && !map.has(n.data.cardId)) map.set(n.data.cardId, n.id)
+    }
+    return map
+  }, [nodes])
+  const handlePickCard = useCallback(
+    (cardId: string) => {
+      const rect = wrapperRef.current?.getBoundingClientRect()
+      const center = rect
+        ? screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+        : { x: 0, y: 0 }
+      const spot = freeSpotNear(center.x - 140, center.y - 70)
+      void addInstance(cardId, spot.x, spot.y)
+    },
+    [screenToFlowPosition, addInstance, freeSpotNear],
+  )
+
+  // 在右側編輯面板把選取的文字抽成卡片後：新卡片擺到原卡片右邊並連線，
+  // 抽出來的想法馬上在白板上看得到、也看得出是從哪張卡片來的。
+  const handleExtracted = useCallback(
+    (newCardId: string) => {
+      const source =
+        nodes.find((n) => n.type === 'card' && n.data.cardId === editingCardId && n.selected) ??
+        nodes.find((n) => n.type === 'card' && n.data.cardId === editingCardId)
+      if (!source) return
+      const x = source.position.x + nodeSize(source).width + 80
+      let y = source.position.y
+      // 右邊已經有東西就往下找空位
+      const taken = (ty: number) =>
+        nodes.some((n) => {
+          if (n.type === 'section') return false
+          const size = nodeSize(n)
+          return (
+            n.position.x < x + 280 &&
+            n.position.x + size.width > x &&
+            n.position.y < ty + 120 &&
+            n.position.y + size.height > ty
+          )
+        })
+      for (let i = 0; i < 30 && taken(y); i += 1) y += 140
+      void addConnectedCard(source.id, newCardId, x, y, '抽成卡片').then((instance) => {
+        // 新卡片若落在畫面外（常被右側編輯面板擋住），把畫面移到同時看得到兩張卡片
+        const rect = wrapperRef.current?.getBoundingClientRect()
+        if (!rect) return
+        const topLeft = flowToScreenPosition({ x, y })
+        const bottomRight = flowToScreenPosition({ x: x + 280, y: y + 120 })
+        const visible =
+          topLeft.x >= rect.left && topLeft.y >= rect.top && bottomRight.x <= rect.right && bottomRight.y <= rect.bottom
+        if (visible) return
+        // 等新節點量測完尺寸再移動；不放大，只在需要時縮小
+        setTimeout(() => {
+          void fitView({
+            nodes: [{ id: source.id }, { id: instance.id }],
+            maxZoom: getViewport().zoom,
+            padding: 0.25,
+            duration: 300,
+          })
+        }, 150)
+      })
+    },
+    [nodes, editingCardId, addConnectedCard, flowToScreenPosition, fitView, getViewport],
   )
 
   // #6 多選後的對齊與等距分佈
@@ -803,14 +963,22 @@ function Canvas({ boardId }: { boardId: string }) {
         }}
         onDrop={handleDrop}
       >
-        <div className="absolute top-3 left-3 z-10 flex items-center gap-2 rounded-lg border border-gray-200 bg-white/90 px-3 py-1.5 shadow-sm backdrop-blur">
-          <span className="text-sm font-semibold text-gray-800">{board?.name ?? '白板'}</span>
+        <div className="board-toolbar absolute top-3 left-3 z-10 flex items-center gap-2 rounded-lg border border-gray-200 bg-white/90 px-3 py-1.5 shadow-sm backdrop-blur">
+          <span className="max-w-40 truncate text-sm font-semibold text-gray-800">{board?.name ?? '白板'}</span>
           <button
             type="button"
             onClick={handleAddCard}
             className="rounded-md bg-gray-900 px-2 py-0.5 text-xs font-medium text-white hover:bg-gray-700"
           >
             ＋ 新卡片
+          </button>
+          <button
+            type="button"
+            title="搜尋卡片庫，把既有的卡片加到這塊白板"
+            onClick={() => setPickerOpen(true)}
+            className="rounded-md border border-gray-300 px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
+          >
+            ＋ 既有卡片
           </button>
           <button
             type="button"
@@ -863,7 +1031,7 @@ function Canvas({ boardId }: { boardId: string }) {
           >
             ⬚ 框選
           </button>
-          <span className="text-xs text-gray-400">雙擊空白處新增卡片</span>
+          <span className="board-toolbar-hint text-xs text-gray-400">雙擊空白處新增卡片</span>
         </div>
 
         {/* #6 選到兩個以上項目時出現的對齊工具列 */}
@@ -892,6 +1060,7 @@ function Canvas({ boardId }: { boardId: string }) {
           onNodeDragStart={handleNodeDragStart}
           onNodeDragStop={handleNodeDragStop}
           onConnect={handleConnect}
+          onConnectStart={handleConnectStart}
           onConnectEnd={handleConnectEnd}
           onEdgeDoubleClick={handleEdgeDoubleClick}
           onPaneClick={handlePaneClick}
@@ -918,6 +1087,14 @@ function Canvas({ boardId }: { boardId: string }) {
         </ReactFlow>
       </div>
 
+      {pickerOpen && (
+        <CardPicker
+          placed={placedCards}
+          onAdd={handlePickCard}
+          onLocate={(nodeId) => useWhiteboardStore.getState().openBoard(boardId, nodeId)}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
       {editingCard && (
         <div className="board-card-editor flex w-96 shrink-0 flex-col border-l border-gray-200 bg-white">
           <div className="flex items-center justify-between border-b border-gray-200 px-4 py-2">
@@ -932,7 +1109,7 @@ function Canvas({ boardId }: { boardId: string }) {
             </button>
           </div>
           <div className="min-h-0 flex-1">
-            <CardEditor key={editingCard.id} card={editingCard} compact />
+            <CardEditor key={editingCard.id} card={editingCard} compact onExtract={handleExtracted} />
           </div>
         </div>
       )}

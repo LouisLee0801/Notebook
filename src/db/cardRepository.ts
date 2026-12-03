@@ -25,6 +25,16 @@ export const cardRepository = {
     return card
   },
 
+  /** 建立一張已有內容的卡片（「抽成卡片」用）；id 可由呼叫端先決定，方便先插入連結 */
+  async createWith(
+    init: Partial<Pick<Card, 'id' | 'title' | 'content' | 'folderId'>>,
+    now = Date.now(),
+  ): Promise<Card> {
+    const card = { ...createEmptyCard(now), ...init }
+    await db.cards.add(card)
+    return card
+  },
+
   async update(
     id: string,
     patch: Partial<Pick<Card, 'title' | 'titleHtml' | 'content' | 'archivedAt' | 'folderId'>>,

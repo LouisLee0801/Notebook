@@ -9,7 +9,6 @@ import Color from '@tiptap/extension-color'
 import type { Content, Editor } from '@tiptap/core'
 import type { Card } from '../types'
 import { useCardStore } from '../store/useCardStore'
-import { cardRepository } from '../db/cardRepository'
 import { baseExtensions, fileToAttachment, fileToDataUrl } from '../editor/extensions'
 import { SlashMenu } from '../editor/slashMenu'
 import { CardLinkSuggestion } from '../editor/cardLink'
@@ -17,6 +16,8 @@ import { cardToMarkdown, downloadMarkdown } from '../editor/markdown'
 import { normalizeUrl } from '../editor/linkUrl'
 import { escapeHtml, getTitleHtml, setTitleHtml } from '../editor/titleFormat'
 import { BacklinksPanel } from './BacklinksPanel'
+import { CardLocations } from './CardLocations'
+import { buildExtraction } from '../editor/extractCard'
 import { TagChips } from './TagChips'
 
 const SAVE_DEBOUNCE_MS = 400
@@ -73,7 +74,7 @@ const HL_COLORS: { key: string | null; color: string }[] = [
 ]
 
 // 選字後跳出的格式工具列（features.md 模組 2：粗體/斜體/底線/刪除線/文字色/螢光/標題大小）
-function FormatBar({ editor }: { editor: Editor }) {
+function FormatBar({ editor, onExtract }: { editor: Editor; onExtract: () => void }) {
   const [, force] = useReducer((x: number) => x + 1, 0)
   // 只在選取變動時更新（避免每次 transaction 都重繪造成浮層抖動）
   useEffect(() => {
@@ -171,30 +172,8 @@ function FormatBar({ editor }: { editor: Editor }) {
       <button
         type="button"
         className="format-btn format-btn-wide"
-        title="把選取文字抽成一張新卡片並連結"
-        onClick={() => {
-          const { from, to } = editor.state.selection
-          const text = editor.state.doc.textBetween(from, to, ' ').trim()
-          if (!text) return
-          void (async () => {
-            // 直接用 repository 建卡（不改變目前選取，避免主編輯器畫面跳走）
-            const card = await cardRepository.create()
-            await cardRepository.update(card.id, {
-              title: text,
-              content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
-            })
-            await useCardStore.getState().load()
-            editor
-              .chain()
-              .focus()
-              .deleteRange({ from, to })
-              .insertContent([
-                { type: 'cardLink', attrs: { cardId: card.id, label: text } },
-                { type: 'text', text: ' ' },
-              ])
-              .run()
-          })()
-        }}
+        title="把選取的內容抽成一張新卡片，原處換成連結（第一行當標題，其餘當內文）"
+        onClick={onExtract}
       >
         抽成卡片
       </button>
@@ -399,10 +378,13 @@ export function CardEditor({
   card,
   compact = false,
   hideTitle = false,
+  onExtract,
 }: {
   card: Card
   compact?: boolean
   hideTitle?: boolean
+  /** 抽成卡片後通知外層（白板用來把新卡片擺到旁邊並連線） */
+  onExtract?: (newCardId: string) => void
 }) {
   const updateCard = useCardStore((s) => s.updateCard)
   const [scheduleTitleSave, flushTitle] = useDebouncedSave()
@@ -539,6 +521,24 @@ export function CardEditor({
     closeCtxMenu()
   }
 
+  // 抽成卡片：選取的內容搬到新卡片（第一行當標題、其餘當內文，格式保留），原處換成連結。
+  // 新卡片的 id 先決定好，連結才能立刻插入；人留在原卡片繼續讀。
+  const extractToCard = useCallback(() => {
+    if (!editor) return
+    const id = crypto.randomUUID()
+    const result = buildExtraction(editor.state, id)
+    if (!result.ok) {
+      window.alert(result.reason)
+      return
+    }
+    editor.view.dispatch(result.tr)
+    editor.commands.focus()
+    void useCardStore
+      .getState()
+      .createCardWith({ id, title: result.title, content: result.content, folderId: card.folderId })
+      .then((created) => onExtract?.(created.id))
+  }, [editor, card.folderId, onExtract])
+
   // 右鍵：有反白文字、游標在連結上、或在表格內時，改用自訂選單
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
@@ -558,7 +558,7 @@ export function CardEditor({
     <div className={hideTitle ? '' : 'flex h-full flex-col overflow-y-auto'}>
       {editor && (
         <BubbleMenu editor={editor} tippyOptions={{ duration: 0, maxWidth: 'none' }}>
-          <FormatBar editor={editor} />
+          <FormatBar editor={editor} onExtract={extractToCard} />
         </BubbleMenu>
       )}
       {/* 游標停在連結上：顯示網址與開啟/編輯/移除（#5） */}
@@ -598,6 +598,9 @@ export function CardEditor({
             )}
             {!ctxMenu.linkHref && ctxMenu.hasSelection && (
               <button type="button" onClick={() => runCtx(() => promptForLink(editor))}>🔗 插入超連結</button>
+            )}
+            {ctxMenu.hasSelection && (
+              <button type="button" onClick={() => runCtx(extractToCard)}>✂ 抽成新卡片</button>
             )}
             {ctxMenu.inTable && (
               <>
@@ -643,6 +646,7 @@ export function CardEditor({
               </button>
             </div>
             <TagChips cardId={card.id} />
+            <CardLocations cardId={card.id} />
           </>
         )}
         <div

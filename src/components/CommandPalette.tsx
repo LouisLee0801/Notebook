@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { CardInstance } from '../types'
-import { highlightSegments, matchesAll, searchCards, tokenize } from '../editor/text'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { matchesAll, searchCards, tokenize } from '../editor/text'
+import { Highlighted } from './Highlighted'
 import {
   describeBoardHit,
   focusTargetOf,
@@ -8,8 +8,8 @@ import {
   searchBoards,
   type CardLocation,
 } from '../search/boardSearch'
-import { boardItemsRepository } from '../db/whiteboardRepository'
 import { useBoardNotesStore } from '../store/useBoardNotesStore'
+import { useInstanceStore } from '../store/useInstanceStore'
 import { cardToMarkdown, downloadMarkdown } from '../editor/markdown'
 import { useCardStore } from '../store/useCardStore'
 import { useWhiteboardStore } from '../store/useWhiteboardStore'
@@ -39,24 +39,6 @@ const SCOPES: Scope[] = ['全部', '卡片', '白板']
 // 「全部」每類先列前幾筆；切到單一類別時列更多
 const LIMIT = { 卡片: { all: 20, only: 60 }, 白板: { all: 8, only: 40 } }
 
-/** 把符合關鍵字的片段標亮 */
-function Highlighted({ text, tokens }: { text: string; tokens: string[] }) {
-  if (tokens.length === 0) return <>{text}</>
-  return (
-    <>
-      {highlightSegments(text, tokens).map((seg, i) =>
-        seg.hit ? (
-          <mark key={i} className="search-hit">
-            {seg.text}
-          </mark>
-        ) : (
-          <Fragment key={i}>{seg.text}</Fragment>
-        ),
-      )}
-    </>
-  )
-}
-
 // 搜尋 / 快速開啟（features.md 模組 7，P0）：側邊欄搜尋框或 Ctrl/⌘+K 開啟。
 // 輸入文字可找到卡片（標題、內文、標籤）與白板（名稱、上面的卡片與便利貼）。
 export function CommandPalette({ onClose }: { onClose: () => void }) {
@@ -73,21 +55,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const cardTags = useTagStore((s) => s.cardTags)
 
   const notes = useBoardNotesStore((s) => s.notes)
-  // 卡片放在哪些白板上：開啟面板時讀一次即可
-  const [instances, setInstances] = useState<CardInstance[]>([])
+  const instances = useInstanceStore((s) => s.instances)
 
   useEffect(() => inputRef.current?.focus(), [])
 
+  // 便利貼總表可能還停在切換畫面前的內容，開啟搜尋時更新一次
   useEffect(() => {
-    let cancelled = false
-    void boardItemsRepository.listAllInstances().then((all) => {
-      if (!cancelled) setInstances(all)
-    })
-    // 便利貼總表可能還停在切換畫面前的內容，開啟搜尋時更新一次
     void useBoardNotesStore.getState().load()
-    return () => {
-      cancelled = true
-    }
   }, [])
 
   const tokens = useMemo(() => tokenize(query), [query])

@@ -1095,6 +1095,7 @@
 }
 /* 卡片所在的白板：點了直接跳到白板上的那張卡片 */
 .search-location {
+  font-size: 11px;
   max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1109,4 +1110,36 @@
   border-color: #93c5fd;
   background: #eff6ff;
   color: #1d4ed8;
+}
+
+/* 卡片頁：這張卡片放在哪些白板 */
+.card-locations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.card-locations-label {
+  margin-right: 2px;
+}
+
+/* 白板工具列：空間不夠時整顆按鈕換行，不要把按鈕裡的字拆成兩行 */
+.board-toolbar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  max-width: calc(100% - 24px);
+}
+.board-toolbar button {
+  white-space: nowrap;
+}
+.board-toolbar-hint {
+  white-space: nowrap;
+}
+@media (max-width: 1500px) {
+  .board-toolbar-hint {
+    display: none;
+  }
 }

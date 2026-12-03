@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Card, Folder, Whiteboard } from '../types'
 import { useCardStore } from '../store/useCardStore'
 import { goBack, useWhiteboardStore } from '../store/useWhiteboardStore'
@@ -13,6 +13,8 @@ import { useAuthStore } from '../store/useAuthStore'
 import { syncConfigured } from '../sync/supabaseClient'
 import { tagColor } from './tagColors'
 import { stripHtml } from '../editor/text'
+import { useInstanceStore } from '../store/useInstanceStore'
+import { locateCards } from '../search/boardSearch'
 
 const CARD_DND = 'application/x-notebook-card' // 單張（白板上板用）
 const CARD_MULTI_DND = 'application/x-notebook-cards' // 多張（資料夾批量移動用，逗號分隔）
@@ -395,7 +397,15 @@ export function Sidebar({ onOpenSearch }: { onOpenSearch: () => void }) {
   const allCards = useCardStore((s) => s.cards)
   const journalCardIds = useJournalStore((s) => s.journalCardIds)
   // 日誌卡片不佔卡片庫列表（它們住在日誌時間軸裡）
-  const cards = allCards.filter((c) => !journalCardIds.has(c.id))
+  const libraryCards = allCards.filter((c) => !journalCardIds.has(c.id))
+
+  // 「未上白板」篩選：先隨手記、之後再整理——這份清單就是還沒整理的卡片
+  const instances = useInstanceStore((s) => s.instances)
+  const allBoards = useWhiteboardStore((s) => s.boards)
+  const placed = useMemo(() => locateCards(instances, allBoards), [instances, allBoards])
+  const [onlyUnplaced, setOnlyUnplaced] = useState(false)
+  const unplacedCards = libraryCards.filter((c) => !placed.has(c.id))
+  const cards = onlyUnplaced ? unplacedCards : libraryCards
   const createCard = useCardStore((s) => s.createCard)
 
   const folders = useFolderStore((s) => s.folders)
@@ -637,6 +647,20 @@ export function Sidebar({ onOpenSearch }: { onOpenSearch: () => void }) {
           卡片庫
         </button>
         <div className="flex items-center gap-0.5">
+          {/* 只看還沒放到任何白板的卡片 */}
+          <button
+            type="button"
+            aria-pressed={onlyUnplaced}
+            title="只顯示還沒放到任何白板的卡片"
+            onClick={() => setOnlyUnplaced((v) => !v)}
+            className={`mr-1 rounded-full border px-2 py-0.5 text-[11px] ${
+              onlyUnplaced
+                ? 'border-blue-400 bg-blue-50 text-blue-700'
+                : 'border-gray-200 text-gray-500 hover:bg-gray-200'
+            }`}
+          >
+            未上白板 {unplacedCards.length}
+          </button>
           <button
             type="button"
             aria-label="新增資料夾"
@@ -690,12 +714,18 @@ export function Sidebar({ onOpenSearch }: { onOpenSearch: () => void }) {
         </div>
       )}
       <div className="flex-1 overflow-y-auto p-2">
-        {cards.length === 0 && folders.length === 0 && (
+        {cards.length === 0 && folders.length === 0 && !onlyUnplaced && (
           <p className="px-3 py-8 text-center text-xs text-gray-400">還沒有卡片，點「＋」開始</p>
         )}
-        {folders.map((folder) => (
-          <FolderGroup key={folder.id} folder={folder} cards={cardsOf(folder.id)} />
-        ))}
+        {onlyUnplaced && cards.length === 0 && (
+          <p className="px-3 py-8 text-center text-xs text-gray-400">所有卡片都已放到白板上</p>
+        )}
+        {folders
+          // 篩選時不顯示沒有符合卡片的資料夾，清單才夠短
+          .filter((folder) => !onlyUnplaced || cardsOf(folder.id).length > 0)
+          .map((folder) => (
+            <FolderGroup key={folder.id} folder={folder} cards={cardsOf(folder.id)} />
+          ))}
         {/* 未分類卡片：也是一個放置區（把卡片拖出資料夾）*/}
         <DropZone folderId={null} className="mt-1">
           {folders.length > 0 && unfiled.length > 0 && (

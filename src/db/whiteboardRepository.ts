@@ -1,6 +1,17 @@
 import { db } from './database'
 import type { BoardEdge, BoardNote, CardInstance, Section, Whiteboard } from '../types'
 
+/** 卡片在某塊白板上的一條連線（從這張卡片的角度看） */
+export interface BoardConnection {
+  edgeId: string
+  boardId: string
+  /** out：這張卡片連出去；in：別張卡片連過來 */
+  direction: 'out' | 'in'
+  otherCardId: string
+  otherInstanceId: string
+  label: string | null
+}
+
 export const whiteboardRepository = {
   async list(): Promise<Whiteboard[]> {
     return db.whiteboards.orderBy('updatedAt').reverse().toArray()
@@ -172,6 +183,37 @@ export const boardItemsRepository = {
   },
 
   // ---- 便利貼 ----
+
+  /**
+   * 這張卡片在各白板上的連線（不分白板，逐條列出）。
+   * 白板上畫的線和內文的 [[連結]] 是兩套；這裡唯讀地把前者攤給卡片頁看。
+   */
+  async listConnectionsOfCard(cardId: string): Promise<BoardConnection[]> {
+    const mine = await db.cardInstances.where('cardId').equals(cardId).toArray()
+    const result: BoardConnection[] = []
+    for (const inst of mine) {
+      const outgoing = await db.boardEdges.where('fromInstanceId').equals(inst.id).toArray()
+      const incoming = await db.boardEdges.where('toInstanceId').equals(inst.id).toArray()
+      const pairs = [
+        ...outgoing.map((edge) => ({ edge, direction: 'out' as const, otherId: edge.toInstanceId })),
+        ...incoming.map((edge) => ({ edge, direction: 'in' as const, otherId: edge.fromInstanceId })),
+      ]
+      for (const { edge, direction, otherId } of pairs) {
+        const other = await db.cardInstances.get(otherId)
+        // 另一端不是卡片（或已不存在）、或是同一張卡片的另一個分身，都不列
+        if (!other || other.cardId === cardId) continue
+        result.push({
+          edgeId: edge.id,
+          boardId: inst.whiteboardId,
+          direction,
+          otherCardId: other.cardId,
+          otherInstanceId: other.id,
+          label: edge.label,
+        })
+      }
+    }
+    return result
+  },
 
   /** 跨白板列出所有卡片實例（搜尋用：查某張卡片放在哪些白板上） */
   async listAllInstances(): Promise<CardInstance[]> {

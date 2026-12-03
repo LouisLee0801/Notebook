@@ -17,6 +17,7 @@ import { useJournalStore } from './store/useJournalStore'
 import { useTagStore } from './store/useTagStore'
 import { useFolderStore } from './store/useFolderStore'
 import { useBoardNotesStore } from './store/useBoardNotesStore'
+import { useInstanceStore } from './store/useInstanceStore'
 
 export default function App() {
   const loadCards = useCardStore((s) => s.load)
@@ -28,6 +29,7 @@ export default function App() {
   const loadTags = useTagStore((s) => s.load)
   const loadFolders = useFolderStore((s) => s.load)
   const loadNotes = useBoardNotesStore((s) => s.load)
+  const loadInstances = useInstanceStore((s) => s.load)
   const view = useWhiteboardStore((s) => s.view)
   const selected = cards.find((c) => c.id === selectedId) ?? null
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -49,7 +51,8 @@ export default function App() {
     void loadTags()
     void loadFolders()
     void loadNotes()
-  }, [loadCards, loadBoards, loadJournal, loadTags, loadFolders, loadNotes])
+    void loadInstances()
+  }, [loadCards, loadBoards, loadJournal, loadTags, loadFolders, loadNotes, loadInstances])
 
   // #5 瀏覽器／手機的「上一頁」回到前一個畫面（例如從標籤點進卡片後退回標籤）
   useEffect(() => {

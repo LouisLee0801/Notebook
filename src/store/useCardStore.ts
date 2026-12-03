@@ -10,6 +10,10 @@ interface CardStore {
   load: () => Promise<void>
   select: (id: string | null) => void
   createCard: (folderId?: string | null) => Promise<Card>
+  /** 建立已有內容的卡片，但不切換目前選取的卡片（抽成卡片：人還留在原卡片） */
+  createCardWith: (
+    init: Partial<Pick<Card, 'id' | 'title' | 'content' | 'folderId'>>,
+  ) => Promise<Card>
   updateCard: (
     id: string,
     patch: Partial<Pick<Card, 'title' | 'titleHtml' | 'content'>>,
@@ -35,6 +39,14 @@ export const useCardStore = create<CardStore>((set, get) => ({
   createCard: async (folderId = null) => {
     const card = await cardRepository.create(Date.now(), folderId)
     set({ cards: [card, ...get().cards], selectedId: card.id })
+    return card
+  },
+
+  createCardWith: async (init) => {
+    const card = await cardRepository.createWith(init)
+    // 新卡片的內容裡可能帶著連到別張卡片的連結
+    await linkRepository.rebuildFromContent(card.id, card.content)
+    set({ cards: [card, ...get().cards] })
     return card
   },
 
