@@ -6,6 +6,7 @@ import {
   type NodeViewProps,
 } from '@tiptap/react'
 import { ImageLightbox } from '../components/ImageLightbox'
+import { useAssetUrl } from '../assets/assetStore'
 
 // 可縮放圖片（#6）：貼入的圖片可拖把手自行拉大縮小；點圖片則放大檢視。
 // 寬度存在 node 的 width 屬性（renderHTML 輸出 <img width=…>），唯讀渲染（白板卡片）也套用。
@@ -13,6 +14,8 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
   const width = node.attrs.width as number | null
   const height = node.attrs.height as number | null
   const imgRef = useRef<HTMLImageElement>(null)
+  // 圖片可能是存在別處的檔案（asset: 參照）：解析成實際可顯示的網址
+  const { url, state } = useAssetUrl(node.attrs.src as string)
   const [zoomed, setZoomed] = useState(false)
   // 點圖片會放大檢視，所以把手改成「滑過就出現」，不必先點選也能縮放
   const [hovered, setHovered] = useState(false)
@@ -65,29 +68,40 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <img
-        ref={imgRef}
-        src={node.attrs.src as string}
-        alt={(node.attrs.alt as string) ?? ''}
-        style={{
-          width: width ? `${width}px` : undefined,
-          height: height ? `${height}px` : undefined,
-        }}
-        draggable={false}
-        title="點擊放大"
-        onClick={() => {
-          if (resizingRef.current) return
-          setZoomed(true)
-        }}
-      />
-      {zoomed && (
+      {state === 'ready' ? (
+        <img
+          ref={imgRef}
+          src={url}
+          alt={(node.attrs.alt as string) ?? ''}
+          style={{
+            width: width ? `${width}px` : undefined,
+            height: height ? `${height}px` : undefined,
+          }}
+          draggable={false}
+          title="點擊放大"
+          onClick={() => {
+            if (resizingRef.current) return
+            setZoomed(true)
+          }}
+        />
+      ) : (
+        // 檔案還在路上（或這台電腦目前拿不到）：先佔住原本的大小，版面才不會跳
+        <span
+          className="image-placeholder"
+          data-asset-state={state}
+          style={{ width: width ? `${width}px` : undefined, height: height ? `${height}px` : undefined }}
+        >
+          {state === 'loading' ? '圖片載入中…' : '圖片暫時無法顯示（離線，或尚未從雲端同步過來）'}
+        </span>
+      )}
+      {zoomed && url && (
         <ImageLightbox
-          src={node.attrs.src as string}
+          src={url}
           alt={(node.attrs.alt as string) ?? ''}
           onClose={() => setZoomed(false)}
         />
       )}
-      {(selected || hovered) && (
+      {state === 'ready' && (selected || hovered) && (
         <>
           {/* 右側：拉寬/拉窄；下側：拉長/縮短；右下角：兩者一起（#6） */}
           <span className="resizable-image-handle is-e nodrag" onPointerDown={(e) => startResize(e, 'x')} aria-label="調整圖片寬度" />

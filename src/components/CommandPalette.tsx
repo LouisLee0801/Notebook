@@ -10,6 +10,8 @@ import {
 } from '../search/boardSearch'
 import { useBoardNotesStore } from '../store/useBoardNotesStore'
 import { useInstanceStore } from '../store/useInstanceStore'
+import { inlineAssets } from '../assets/assetStore'
+import { exportBackup } from '../backup/exportBackup'
 import { cardToMarkdown, downloadMarkdown } from '../editor/markdown'
 import { useCardStore } from '../store/useCardStore'
 import { useWhiteboardStore } from '../store/useWhiteboardStore'
@@ -97,11 +99,21 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         key: 'cmd-export-all',
         kind: '指令',
         title: '匯出全部卡片（Markdown）',
-        run: () => {
-          const all = useCardStore.getState().cards
-          const markdown = all.map((c) => cardToMarkdown(c)).join('\n\n---\n\n')
-          downloadMarkdown(`notebook-export-${todayString()}.md`, markdown)
-        },
+        run: () =>
+          void (async () => {
+            const all = useCardStore.getState().cards
+            const parts: string[] = []
+            for (const c of all) {
+              parts.push(cardToMarkdown({ title: c.title, content: await inlineAssets(c.content) }))
+            }
+            downloadMarkdown(`notebook-export-${todayString()}.md`, parts.join('\n\n---\n\n'))
+          })(),
+      },
+      {
+        key: 'cmd-backup',
+        kind: '指令',
+        title: '匯出完整備份（含白板排版與圖片）',
+        run: () => void exportBackup(),
       },
     ]
     const commands = allCommands.filter((c) => !q || matchesAll(c.title, tokens))

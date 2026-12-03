@@ -19,6 +19,7 @@ import { boardItemsRepository } from '../db/whiteboardRepository'
 import { tagsOfCard } from './cardTags'
 import { tagColor } from './tagColors'
 import { ImageLightbox } from './ImageLightbox'
+import { useResolvedHtml } from '../assets/assetStore'
 
 export type CardNodeType = Node<
   // collapsed：是否只露標題（存進資料庫，換電腦也保留）
@@ -125,7 +126,7 @@ export const CardNode = memo(function CardNode({ id, data, selected }: NodeProps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const html = useMemo(() => {
+  const rawHtml = useMemo(() => {
     if (!card) return ''
     try {
       return generateHTML(card.content as JSONContent, baseExtensions)
@@ -133,6 +134,8 @@ export const CardNode = memo(function CardNode({ id, data, selected }: NodeProps
       return ''
     }
   }, [card])
+  // 圖片與附件可能存在別處（asset: 參照），換成實際可顯示的網址
+  const html = useResolvedHtml(rawHtml)
 
   const color = CARD_COLORS.find((c) => c.key === data.color) ?? CARD_COLORS[0]
 

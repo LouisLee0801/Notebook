@@ -1143,3 +1143,20 @@
     display: none;
   }
 }
+
+/* 圖片檔案還沒準備好時的佔位（asset: 參照尚未解析） */
+.image-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 160px;
+  min-height: 90px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px dashed #d1d5db;
+  border-radius: 6px;
+  background: #f9fafb;
+  color: #9ca3af;
+  font-size: 12px;
+  text-align: center;
+}

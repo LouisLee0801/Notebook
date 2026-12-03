@@ -14,6 +14,7 @@ import { useJournalStore } from '../store/useJournalStore'
 import { cardRepository } from '../db/cardRepository'
 import { baseExtensions } from './extensions'
 import { dropdownRenderer, type DropdownItem } from './suggestionDropdown'
+import { useResolvedHtml } from '../assets/assetStore'
 
 // 雙向連結（features.md 模組 2/4，P0）：
 // - CardLinkNode：行內 atom 節點，attrs = { cardId, label }
@@ -24,7 +25,7 @@ import { dropdownRenderer, type DropdownItem } from './suggestionDropdown'
 // 連結預覽浮窗（features.md 模組 4 P1）：hover 顯示卡片內容
 function LinkPreview({ cardId, anchor }: { cardId: string; anchor: DOMRect }) {
   const card = useCardStore((s) => s.cards.find((c) => c.id === cardId))
-  const html = useMemo(() => {
+  const rawHtml = useMemo(() => {
     if (!card) return ''
     try {
       return generateHTML(card.content as JSONContent, baseExtensions)
@@ -32,6 +33,7 @@ function LinkPreview({ cardId, anchor }: { cardId: string; anchor: DOMRect }) {
       return ''
     }
   }, [card])
+  const html = useResolvedHtml(rawHtml)
   if (!card) return null
 
   const top = anchor.bottom + 6

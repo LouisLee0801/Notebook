@@ -18,6 +18,10 @@ import { escapeHtml, getTitleHtml, setTitleHtml } from '../editor/titleFormat'
 import { BacklinksPanel } from './BacklinksPanel'
 import { CardLocations } from './CardLocations'
 import { buildExtraction } from '../editor/extractCard'
+import { collectDataUrls } from '../assets/assetRefs'
+import { inlineAssets } from '../assets/assetStore'
+import { assetSync } from '../assets/assetSync'
+import { markEditorOpen } from '../assets/openEditors'
 import { TagChips } from './TagChips'
 
 const SAVE_DEBOUNCE_MS = 400
@@ -512,6 +516,54 @@ export function CardEditor({
     [card.id],
   )
 
+  // 登記「這張卡片正開在編輯器裡」：背景搬移檔案時會避開，改由下面這段自己換
+  useEffect(() => markEditorOpen(card.id), [card.id])
+
+  // 把貼進來的圖片／附件搬到雲端，成功後才把內容裡的 data URL 換成參照。
+  // 這樣之後每次存檔只送文字，不必連同整張截圖重新上傳。
+  // 做不到（離線、沒登入、雲端儲存空間還沒設定）就維持原樣，什麼都不會壞。
+  useEffect(() => {
+    if (!editor) return
+    let disposed = false
+    let busy = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const run = async () => {
+      if (busy || disposed || editor.isDestroyed) return
+      busy = true
+      try {
+        for (const dataUrl of collectDataUrls(editor.getJSON())) {
+          const ref = await assetSync.externalize(dataUrl)
+          if (!ref) break // 雲端暫時不能用：這輪到此為止
+          if (disposed || editor.isDestroyed) return
+          editor.commands.command(({ tr }) => {
+            let changed = false
+            tr.doc.descendants((node, pos) => {
+              if (node.attrs.src !== dataUrl) return
+              tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: ref })
+              changed = true
+            })
+            // 這不是使用者的編輯動作，不該出現在「復原」裡
+            if (changed) tr.setMeta('addToHistory', false)
+            return changed
+          })
+        }
+      } finally {
+        busy = false
+      }
+    }
+    const schedule = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => void run(), 1500)
+    }
+    schedule()
+    editor.on('update', schedule)
+    return () => {
+      disposed = true
+      if (timer) clearTimeout(timer)
+      editor.off('update', schedule)
+    }
+  }, [editor])
+
   // 右鍵選單（#5 超連結／表格操作）：座標為 null 代表未開啟
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; inTable: boolean; hasSelection: boolean; linkHref: string | null } | null>(null)
 
@@ -638,7 +690,13 @@ export function CardEditor({
                 type="button"
                 title="匯出 Markdown"
                 onClick={() =>
-                  downloadMarkdown(`${card.title || '未命名卡片'}.md`, cardToMarkdown(card))
+                  // 圖片若已搬到別處存放，匯出時放回內容裡，檔案才能獨立帶著走
+                  void inlineAssets(card.content).then((content) =>
+                    downloadMarkdown(
+                      `${card.title || '未命名卡片'}.md`,
+                      cardToMarkdown({ title: card.title, content }),
+                    ),
+                  )
                 }
                 className="mt-1 shrink-0 rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-500 hover:bg-gray-50"
               >

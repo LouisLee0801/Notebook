@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, syncConfigured } from '../sync/supabaseClient'
 import { syncEngine } from '../sync/syncEngine'
+import { assetSync } from '../assets/assetSync'
 
 const SKIP_KEY = 'notebook-sync-skipped'
 
@@ -40,15 +41,24 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     if (!syncConfigured) return
     void supabase.auth.getSession().then(({ data }) => {
       set({ session: data.session, ready: true })
-      if (data.session) void syncEngine.start(data.session)
+      if (data.session) {
+        void syncEngine.start(data.session)
+        assetSync.start(data.session.user.id)
+      }
     })
     supabase.auth.onAuthStateChange((event, session) => {
       const prev = get().session
       set({ session })
       // 點了重設密碼信連結 → 進入設定新密碼流程
       if (event === 'PASSWORD_RECOVERY') set({ recovering: true, error: null, notice: null })
-      if (session && !prev) void syncEngine.start(session)
-      if (!session && prev) syncEngine.stop()
+      if (session && !prev) {
+        void syncEngine.start(session)
+        assetSync.start(session.user.id)
+      }
+      if (!session && prev) {
+        syncEngine.stop()
+        assetSync.stop()
+      }
       if (event === 'SIGNED_OUT') set({ notice: null, error: null })
     })
   },

@@ -175,3 +175,35 @@ begin
     end;
   end loop;
 end $$;
+
+-- ---------- 圖片與附件的雲端儲存空間（同 migrations/007_asset_storage.sql）----------
+-- 卡片內容只留 `asset:<雜湊>` 參照，檔案本體存在這裡。
+-- 沒建立也不會壞：App 會維持把圖片留在卡片內容裡的舊做法。
+
+-- 1) 私有的儲存空間（不公開，只有登入的本人讀得到）
+insert into storage.buckets (id, name, public)
+values ('assets', 'assets', false)
+on conflict (id) do nothing;
+
+-- 2) 存取政策：每個人只能存取「以自己的使用者 id 命名」的資料夾
+--    檔案路徑為 <使用者 id>/<檔案內容雜湊>
+drop policy if exists "assets_select_own" on storage.objects;
+create policy "assets_select_own" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'assets' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "assets_insert_own" on storage.objects;
+create policy "assets_insert_own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'assets' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "assets_update_own" on storage.objects;
+create policy "assets_update_own" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'assets' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'assets' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "assets_delete_own" on storage.objects;
+create policy "assets_delete_own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'assets' and (storage.foldername(name))[1] = auth.uid()::text);

@@ -14,7 +14,9 @@
     "e2e:tags": "node e2e/tags.mjs",
     "e2e:collapse": "node e2e/collapse.mjs",
     "e2e:search": "node e2e/search.mjs",
-    "e2e:linking": "node e2e/linking.mjs"
+    "e2e:linking": "node e2e/linking.mjs",
+    "e2e:assets": "node e2e/assets.mjs",
+    "e2e:backup": "node e2e/backup.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.7",

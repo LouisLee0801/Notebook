@@ -1,6 +1,58 @@
 import { useState } from 'react'
 import { useAuthStore } from '../store/useAuthStore'
 import { syncConfigured } from '../sync/supabaseClient'
+import { assetSync, useAssetSyncStatus } from '../assets/assetSync'
+import { isSetupProblem } from '../assets/assetCloud'
+import { BackupSection } from './BackupSection'
+
+// 圖片與附件的雲端儲存狀態：讓人看得出「有沒有在運作」，以及沒在運作時該做什麼
+function AssetStorageSection() {
+  const status = useAssetSyncStatus()
+  const [checking, setChecking] = useState(false)
+
+  let tone = 'text-gray-600'
+  let text: string
+  if (status.state === 'unavailable' && isSetupProblem(status.message)) {
+    tone = 'text-amber-700'
+    text =
+      '尚未啟用：雲端儲存空間還沒設定好，圖片目前仍照舊存在卡片內容裡（功能不受影響，只是同步比較慢）。' +
+      '請到 Supabase 的 SQL Editor 執行 007_asset_storage.sql 的內容，再按「重新檢查」。'
+  } else if (status.state === 'unavailable') {
+    tone = 'text-amber-700'
+    text = '暫時連不上雲端儲存空間，稍後會自動重試。圖片目前照舊存在卡片內容裡。'
+  } else if (status.state === 'working') {
+    text = '整理中…'
+  } else if (status.pending > 0) {
+    text = `已啟用。還有 ${status.pending} 個檔案留在卡片內容裡，會自動搬到雲端儲存空間（正在編輯的卡片處理得比較快，其餘約每分鐘整理一次）。`
+  } else {
+    tone = 'text-green-700'
+    text = '已啟用：圖片與附件都存在雲端儲存空間，卡片內容只留參照，同步又小又快。'
+  }
+
+  return (
+    <section className="mb-8 rounded-xl border border-gray-200 bg-white p-5" data-asset-storage={status.state}>
+      <h2 className="mb-3 text-sm font-semibold text-gray-500">圖片與附件</h2>
+      <p className={`text-sm leading-relaxed ${tone}`}>{text}</p>
+      {status.state === 'unavailable' && status.message && (
+        <p className="mt-2 break-all font-mono text-xs text-gray-400">原因：{status.message}</p>
+      )}
+      {status.moved > 0 && (
+        <p className="mt-2 text-xs text-gray-400">這次登入以來已搬移 {status.moved} 個檔案。</p>
+      )}
+      <button
+        type="button"
+        disabled={checking || status.state === 'working'}
+        onClick={() => {
+          setChecking(true)
+          void assetSync.retryNow().finally(() => setChecking(false))
+        }}
+        className="mt-3 rounded-md border border-gray-300 px-3 py-1 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+      >
+        {checking ? '檢查中…' : '重新檢查'}
+      </button>
+    </section>
+  )
+}
 
 function formatDate(ts?: string): string {
   if (!ts) return '—'
@@ -65,6 +117,11 @@ export function AccountView() {
           </div>
         )}
 
+        {/* 備份不論是否登入都能用：離線使用者的資料只在這台電腦，更需要它 */}
+        <div className="mt-6">
+          <BackupSection />
+        </div>
+
         {session && (
           <>
             {/* 帳號資訊 */}
@@ -85,6 +142,8 @@ export function AccountView() {
                 </div>
               </dl>
             </section>
+
+            <AssetStorageSection />
 
             {/* 更改密碼 (#5) */}
             <section className="mb-8 rounded-xl border border-gray-200 bg-white p-5">

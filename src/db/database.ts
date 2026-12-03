@@ -29,6 +29,7 @@ export const db = new Dexie('notebook') as Dexie & {
   folders: EntityTable<Folder, 'id'>
   outbox: EntityTable<OutboxEntry, 'seq'>
   syncedKeys: EntityTable<SyncedKey, 'k'>
+  assets: EntityTable<AssetRecord, 'id'>
 }
 
 // 待同步佇列：本地變更先記在這，登入且連線時依序推上 Supabase
@@ -47,6 +48,18 @@ export interface OutboxEntry {
 // 於是別台刪掉的東西會被這台「復活」，看起來就像刪除沒有同步。
 export interface SyncedKey {
   k: string
+}
+
+// 圖片與附件的檔案本體（卡片內容裡只留 `asset:<id>` 參照，見 src/assets）。
+// 這是本機快取：離線也看得到圖；雲端另有一份（Supabase Storage）。
+export interface AssetRecord {
+  /** 內容的 SHA-256：同一個檔案在哪台電腦算都一樣 */
+  id: string
+  data: ArrayBuffer
+  mime: string
+  size: number
+  /** 已確認上傳到哪個帳號的雲端空間；null 代表目前只在這台電腦 */
+  uploadedBy: string | null
 }
 
 db.version(1).stores({
@@ -151,4 +164,21 @@ db.version(9).stores({
   folders: 'id, updatedAt, name, kind',
   outbox: '++seq',
   syncedKeys: 'k',
+})
+
+db.version(10).stores({
+  cards: 'id, updatedAt, createdAt, deletedAt, folderId',
+  whiteboards: 'id, updatedAt, name, folderId',
+  cardInstances: 'id, whiteboardId, cardId',
+  boardEdges: 'id, whiteboardId, fromInstanceId, toInstanceId',
+  cardLinks: '[fromCardId+toCardId], fromCardId, toCardId',
+  journal: 'date, cardId',
+  tags: 'id, name',
+  cardTags: '[cardId+tagId], cardId, tagId',
+  sections: 'id, whiteboardId',
+  boardNotes: 'id, whiteboardId',
+  folders: 'id, updatedAt, name, kind',
+  outbox: '++seq',
+  syncedKeys: 'k',
+  assets: 'id',
 })
