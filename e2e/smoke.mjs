@@ -3,7 +3,7 @@
 import { chromium } from 'playwright'
 
 const CHROMIUM =
-  process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
+  process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium'
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173'
 
 const browser = await chromium.launch({ executablePath: CHROMIUM })

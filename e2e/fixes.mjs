@@ -9,7 +9,7 @@
 // 會測到「游標還在原位」的假失敗（真人操作不會這麼快）。
 import { chromium } from 'playwright'
 
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
+const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium'
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173'
 const BODY = '.tiptap:not(.title-input)'
 

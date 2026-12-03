@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { jsonToMarkdown } from './markdown'
-import { extractText, searchCards } from './text'
+import {
+  extractText,
+  highlightSegments,
+  makeSnippet,
+  matchesAll,
+  searchCards,
+  stripHtml,
+  tokenize,
+} from './text'
 
 const doc = {
   type: 'doc',
@@ -110,5 +118,64 @@ describe('extractText / searchCards', () => {
     expect(byContent).toHaveLength(1)
     expect(byContent[0].snippet).toContain('項目一')
     expect(searchCards(cards, '')).toHaveLength(0)
+  })
+})
+
+describe('搜尋的文字比對', () => {
+  const cards = [
+    { id: 'a', title: '口袋證券', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'HVDC 高壓直流輸電介紹' }] }] } },
+    { id: 'b', title: 'HVDC 介紹', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '與證券無關' }] }] } },
+    { id: 'c', title: '晚餐', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '咖哩飯' }] }] } },
+  ]
+
+  it('tokenize：空白（含全形）分隔、轉小寫、去重', () => {
+    expect(tokenize('  HVDC　介紹 hvdc ')).toEqual(['hvdc', '介紹'])
+    expect(tokenize('   ')).toEqual([])
+  })
+
+  it('matchesAll：每個關鍵字都要出現', () => {
+    expect(matchesAll('HVDC 高壓直流', ['hvdc', '直流'])).toBe(true)
+    expect(matchesAll('HVDC 高壓直流', ['hvdc', '交流'])).toBe(false)
+    expect(matchesAll('任何文字', [])).toBe(false)
+  })
+
+  it('searchCards：多個關鍵字可分別落在標題與內文', () => {
+    expect(searchCards(cards, '證券 hvdc').map((r) => r.id)).toEqual(['a', 'b'])
+    expect(searchCards(cards, '證券 咖哩')).toEqual([])
+  })
+
+  it('searchCards：標題命中的排在只有內文命中的前面', () => {
+    // a 只有內文有 HVDC，b 標題就有
+    expect(searchCards(cards, 'HVDC').map((r) => r.id)).toEqual(['b', 'a'])
+  })
+
+  it('searchCards：預覽擷取命中處前後文字', () => {
+    expect(searchCards(cards, '直流')[0].snippet).toContain('高壓直流輸電')
+  })
+
+  it('makeSnippet：長文只取命中處附近並加上刪節號', () => {
+    const text = `${'前'.repeat(50)}關鍵字${'後'.repeat(80)}`
+    const snippet = makeSnippet(text, ['關鍵字'])
+    expect(snippet.startsWith('…')).toBe(true)
+    expect(snippet.endsWith('…')).toBe(true)
+    expect(snippet).toContain('關鍵字')
+    expect(snippet.length).toBeLessThan(80)
+  })
+
+  it('highlightSegments：標出命中片段，重疊的合併', () => {
+    expect(highlightSegments('白板書寫', ['白板', '板書'])).toEqual([
+      { text: '白板書', hit: true },
+      { text: '寫', hit: false },
+    ])
+    expect(highlightSegments('Hello hello', ['hello'])).toEqual([
+      { text: 'Hello', hit: true },
+      { text: ' ', hit: false },
+      { text: 'hello', hit: true },
+    ])
+    expect(highlightSegments('沒命中', ['xyz'])).toEqual([{ text: '沒命中', hit: false }])
+  })
+
+  it('stripHtml：去標籤與常見實體', () => {
+    expect(stripHtml('<p>A&nbsp;&amp;&nbsp;B</p><p>&lt;C&gt;</p>')).toBe('A & B <C>')
   })
 })

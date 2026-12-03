@@ -1084,3 +1084,29 @@
   color: rgb(255 255 255 / 0.55);
   pointer-events: none;
 }
+
+/* ---- 搜尋 ---- */
+/* 命中的關鍵字 */
+.search-hit {
+  background: #fef08a;
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+/* 卡片所在的白板：點了直接跳到白板上的那張卡片 */
+.search-location {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid #e5e7eb;
+  border-radius: 9999px;
+  background: #fff;
+  padding: 1px 8px;
+  color: #4b5563;
+}
+.search-location:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}

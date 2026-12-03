@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "e2e:fixes": "node e2e/fixes.mjs",
     "e2e:tags": "node e2e/tags.mjs",
-    "e2e:collapse": "node e2e/collapse.mjs"
+    "e2e:collapse": "node e2e/collapse.mjs",
+    "e2e:search": "node e2e/search.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.7",

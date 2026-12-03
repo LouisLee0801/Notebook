@@ -173,6 +173,11 @@ export const boardItemsRepository = {
 
   // ---- 便利貼 ----
 
+  /** 跨白板列出所有卡片實例（搜尋用：查某張卡片放在哪些白板上） */
+  async listAllInstances(): Promise<CardInstance[]> {
+    return db.cardInstances.toArray()
+  },
+
   /** 跨白板列出所有便利貼（側邊欄總表用） */
   async listAllNotes(): Promise<BoardNote[]> {
     return db.boardNotes.toArray()

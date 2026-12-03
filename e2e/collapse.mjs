@@ -7,7 +7,7 @@
 // 狀態若仍在，就證明它真的存在資料庫而不是瀏覽器。
 import { chromium } from 'playwright'
 
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
+const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium'
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:5173'
 
 const browser = await chromium.launch({ executablePath: CHROMIUM })

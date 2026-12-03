@@ -76,7 +76,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen bg-white text-gray-900">
-      <Sidebar />
+      <Sidebar onOpenSearch={() => setPaletteOpen(true)} />
       <main className="min-w-0 flex-1">
         {view.type === 'board' ? (
           <WhiteboardView boardId={view.boardId} />
@@ -92,7 +92,7 @@ export default function App() {
           <CardEditor key={selected.id} card={selected} />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-gray-400">
-            從左側選一張卡片，或建立新卡片（Ctrl/⌘+K 快速搜尋）
+            從左側選一張卡片，或建立新卡片（點左上角的搜尋框，或按 Ctrl/⌘+K 搜尋）
           </div>
         )}
       </main>

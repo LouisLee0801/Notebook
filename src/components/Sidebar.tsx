@@ -12,22 +12,12 @@ import { useCardSelectionStore } from '../store/useCardSelectionStore'
 import { useAuthStore } from '../store/useAuthStore'
 import { syncConfigured } from '../sync/supabaseClient'
 import { tagColor } from './tagColors'
+import { stripHtml } from '../editor/text'
 
 const CARD_DND = 'application/x-notebook-card' // 單張（白板上板用）
 const CARD_MULTI_DND = 'application/x-notebook-cards' // 多張（資料夾批量移動用，逗號分隔）
 const BOARD_DND = 'application/x-notebook-board' // 白板（拖進白板資料夾用，#1）
 
-// 便利貼內文現以 HTML 儲存；側邊欄預覽需去掉標籤只留純文字
-function stripHtml(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
 
 function AccountRow() {
   const session = useAuthStore((s) => s.session)
@@ -397,7 +387,11 @@ function BoardFolderGroup({ folder, boards }: { folder: Folder; boards: Whiteboa
   )
 }
 
-export function Sidebar() {
+// 快捷鍵提示：Mac 顯示 ⌘K，其餘顯示 Ctrl K
+const SEARCH_SHORTCUT =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+
+export function Sidebar({ onOpenSearch }: { onOpenSearch: () => void }) {
   const allCards = useCardStore((s) => s.cards)
   const journalCardIds = useJournalStore((s) => s.journalCardIds)
   // 日誌卡片不佔卡片庫列表（它們住在日誌時間軸裡）
@@ -476,6 +470,21 @@ export function Sidebar() {
         </button>
         <h1 className="text-sm font-bold text-gray-800">Notebook</h1>
       </div>
+
+      {/* 搜尋入口：看起來像輸入框，點了開啟搜尋面板（等同 Ctrl/⌘+K，手機沒有鍵盤也能用） */}
+      <button
+        type="button"
+        aria-label="搜尋"
+        title="搜尋卡片、白板（輸入文字即可）"
+        onClick={onOpenSearch}
+        className="mx-2 mt-2 flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-1.5 text-left text-sm text-gray-400 hover:border-gray-300 hover:text-gray-500"
+      >
+        <span aria-hidden="true">🔍</span>
+        <span className="min-w-0 flex-1 truncate">搜尋卡片、白板…</span>
+        <kbd className="shrink-0 rounded border border-gray-200 px-1 text-[10px] text-gray-400">
+          {SEARCH_SHORTCUT}
+        </kbd>
+      </button>
 
       {/* 日誌：開啟直達今日 */}
       <button

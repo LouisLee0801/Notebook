@@ -17,16 +17,28 @@ interface NavEntry {
   cardId: string | null
 }
 
+/** 開啟白板後要定位到的項目（卡片實例或便利貼的 id） */
+export interface BoardFocus {
+  boardId: string
+  nodeId: string
+  /** 同一個項目連續定位兩次也要能觸發 */
+  nonce: number
+}
+
 interface WhiteboardStore {
   boards: Whiteboard[]
   view: View
+  /** 搜尋結果「在白板上顯示」：白板載入後捲到該項目並選取，處理完即清除 */
+  focus: BoardFocus | null
   /** 已造訪過的位置（最後一筆是上一頁）（#5） */
   history: NavEntry[]
   load: () => Promise<void>
   openLibrary: () => void
   /** 開啟一張卡片（會記進瀏覽記錄，可用上一頁回到標籤/白板）（#5） */
   openCard: (cardId: string) => void
-  openBoard: (boardId: string) => void
+  /** focusNodeId：開啟後定位到白板上的某張卡片或便利貼 */
+  openBoard: (boardId: string, focusNodeId?: string) => void
+  clearFocus: () => void
   openJournal: () => void
   openTag: (tagId: string) => void
   openTrash: () => void
@@ -92,6 +104,7 @@ function sameEntry(a: NavEntry, b: NavEntry): boolean {
 export const useWhiteboardStore = create<WhiteboardStore>((set, get) => ({
   boards: [],
   view: { type: 'library' },
+  focus: null,
   history: [],
 
   load: async () => {
@@ -104,7 +117,12 @@ export const useWhiteboardStore = create<WhiteboardStore>((set, get) => ({
     useCardStore.getState().select(cardId)
     set(next)
   },
-  openBoard: (boardId) => set(navigate(get(), { type: 'board', boardId })),
+  openBoard: (boardId, focusNodeId) =>
+    set({
+      ...navigate(get(), { type: 'board', boardId }),
+      focus: focusNodeId ? { boardId, nodeId: focusNodeId, nonce: Date.now() } : null,
+    }),
+  clearFocus: () => set({ focus: null }),
   openJournal: () => set(navigate(get(), { type: 'journal' })),
   openTag: (tagId) => set(navigate(get(), { type: 'tag', tagId })),
   openTrash: () => set(navigate(get(), { type: 'trash' })),

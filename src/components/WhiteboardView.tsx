@@ -123,10 +123,12 @@ function Canvas({ boardId }: { boardId: string }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<BoardNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [editingCardId, setEditingCardId] = useState<string | null>(null)
+  // 這塊白板的資料是否已載入（換白板時 Canvas 會重新掛載，從 false 開始）
+  const [loaded, setLoaded] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
   // move-together 需要區域拖曳前的位置與大小
   const sectionsRef = useRef(new Map<string, Section>())
-  const { screenToFlowPosition, getViewport, setViewport, deleteElements } = useReactFlow()
+  const { screenToFlowPosition, getViewport, setViewport, deleteElements, fitView } = useReactFlow()
 
   // #4 上一步；#6 框選模式（拖曳即框選，而不是平移畫布）
   const pushHistory = useBoardHistoryStore((s) => s.push)
@@ -296,11 +298,32 @@ function Canvas({ boardId }: { boardId: string }) {
           ...instances.map(toCardNode),
         ])
         setEdges(edges.map(toFlowEdge))
+        setLoaded(true)
       })
     return () => {
       cancelled = true
     }
   }, [boardId, setNodes, setEdges, toSectionNode])
+
+  // 從搜尋結果開啟白板時，捲到指定的卡片／便利貼並選取它，讓人一眼看到在哪。
+  // 兩個時機都要等：這塊白板的資料載入完（換白板時畫面上還留著上一塊的節點），
+  // 以及節點量測完尺寸（沒有尺寸算不出要捲到哪）。
+  const focus = useWhiteboardStore((s) => s.focus)
+  const clearFocus = useWhiteboardStore((s) => s.clearFocus)
+  useEffect(() => {
+    if (!focus || focus.boardId !== boardId || !loaded) return
+    const { nodeId } = focus
+    if (!nodes.some((n) => n.id === nodeId)) {
+      clearFocus() // 該項目已不在這塊白板上
+      return
+    }
+    if (!nodes.every((n) => n.measured?.width)) return // 量測完會因 nodes 更新再跑一次
+    clearFocus()
+    setNodes((nds) =>
+      nds.map((n) => (n.selected === (n.id === nodeId) ? n : { ...n, selected: n.id === nodeId })),
+    )
+    void fitView({ nodes: [{ id: nodeId }], maxZoom: 1, padding: 0.6, duration: 350 })
+  }, [focus, boardId, loaded, nodes, clearFocus, setNodes, fitView])
 
   /** 刪除一個節點（含連帶的線），並回傳可以還原它的函式（#4） */
   const removeNodeWithRestore = useCallback(
