@@ -4,6 +4,7 @@ import { syncConfigured } from '../sync/supabaseClient'
 import { assetSync, useAssetSyncStatus } from '../assets/assetSync'
 import { isSetupProblem } from '../assets/assetCloud'
 import { BackupSection } from './BackupSection'
+import { SyncStatusSection } from './SyncStatusSection'
 
 // 圖片與附件的雲端儲存狀態：讓人看得出「有沒有在運作」，以及沒在運作時該做什麼
 function AssetStorageSection() {
@@ -142,6 +143,8 @@ export function AccountView() {
                 </div>
               </dl>
             </section>
+
+            <SyncStatusSection />
 
             <AssetStorageSection />
 

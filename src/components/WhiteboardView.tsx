@@ -226,20 +226,13 @@ function Canvas({ boardId }: { boardId: string }) {
   const boards = useWhiteboardStore((s) => s.boards)
   const board = boards.find((b) => b.id === boardId)
   const cards = useCardStore((s) => s.cards)
-  const cardsLoaded = useCardStore((s) => s.loaded)
   const createCardInStore = useCardStore((s) => s.createCard)
   const editingCard = cards.find((c) => c.id === editingCardId) ?? null
   const lastRemovedNoteId = useBoardNotesStore((s) => s.lastRemovedId)
 
-  // #4 從卡片庫刪除卡片後，白板上該卡片的節點即時消失（卡片還原時也會隨之回來）
-  useEffect(() => {
-    if (!cardsLoaded) return
-    const live = new Set(cards.map((c) => c.id))
-    setNodes((nds) => {
-      const next = nds.filter((n) => n.type !== 'card' || live.has((n as CardNodeType).data.cardId))
-      return next.length === nds.length ? nds : next
-    })
-  }, [cards, cardsLoaded, setNodes])
+  // 從卡片庫刪除卡片後，白板上該卡片的節點不顯示：由下方 hiddenNodeIds 依「在垃圾桶」過濾。
+  // （以前是直接把節點從畫面狀態移除——還原時回不來、重新開白板又冒出「已刪除的卡片」空殼，
+  //   而且連「還沒同步到這台電腦」的卡片也會被移掉）
 
   // #3 從側邊欄清單刪除便利貼後，開著的白板即時移除該便利貼節點
   useEffect(() => {
@@ -775,12 +768,35 @@ function Canvas({ boardId }: { boardId: string }) {
     [nodes, editingCardId, addConnectedCard, flowToScreenPosition, fitView, getViewport],
   )
 
+  // 在垃圾桶裡的卡片不出現在白板上（連同接在它身上的線），跟從卡片庫刪掉的直覺一致；
+  // 白板上的位置還留著，從垃圾桶還原就會回到原處。
+  const trashedIds = useCardStore((s) => s.trashedIds)
+  const hiddenNodeIds = useMemo(() => {
+    const ids = new Set<string>()
+    if (trashedIds.size === 0) return ids
+    for (const n of nodes) {
+      if (n.type === 'card' && trashedIds.has((n as CardNodeType).data.cardId)) ids.add(n.id)
+    }
+    return ids
+  }, [nodes, trashedIds])
+  const visibleNodes = useMemo(
+    () => (hiddenNodeIds.size > 0 ? nodes.filter((n) => !hiddenNodeIds.has(n.id)) : nodes),
+    [nodes, hiddenNodeIds],
+  )
+  const visibleEdges = useMemo(
+    () =>
+      hiddenNodeIds.size > 0
+        ? edges.filter((e) => !hiddenNodeIds.has(e.source) && !hiddenNodeIds.has(e.target))
+        : edges,
+    [edges, hiddenNodeIds],
+  )
+
   // #6 多選後的對齊與等距分佈
-  const selectedNodes = nodes.filter((n) => n.selected)
+  const selectedNodes = visibleNodes.filter((n) => n.selected)
 
   const alignSelected = useCallback(
     (mode: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspace' | 'vspace') => {
-      const picked = nodes.filter((n) => n.selected)
+      const picked = visibleNodes.filter((n) => n.selected)
       if (picked.length < 2) return
       const before = snapshot(picked)
       const boxes = picked.map((n) => ({ node: n, ...nodeSize(n) }))
@@ -831,7 +847,7 @@ function Canvas({ boardId }: { boardId: string }) {
       applyPositions(after)
       pushMove('對齊項目', before, after)
     },
-    [nodes, applyPositions, pushMove],
+    [visibleNodes, applyPositions, pushMove],
   )
 
   // #4 Ctrl/⌘+Z 上一步、Ctrl/⌘+Shift+Z（或 Ctrl+Y）重做
@@ -864,15 +880,16 @@ function Canvas({ boardId }: { boardId: string }) {
       const lightboxOpen = !!document.querySelector('.image-lightbox')
       if (isEditingContext(e.target, document.activeElement, lightboxOpen)) return
       if (!isBoardDeleteTarget(lastPointerTarget())) return
-      const nodesToDelete = nodes.filter((n) => n.selected)
-      const edgesToDelete = edges.filter((edge) => edge.selected)
+      // 只動看得到的：藏起來的（在垃圾桶的卡片）就算殘留選取狀態也不刪
+      const nodesToDelete = visibleNodes.filter((n) => n.selected)
+      const edgesToDelete = visibleEdges.filter((edge) => edge.selected)
       if (nodesToDelete.length === 0 && edgesToDelete.length === 0) return
       e.preventDefault()
       void deleteElements({ nodes: nodesToDelete, edges: edgesToDelete })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [nodes, edges, deleteElements])
+  }, [visibleNodes, visibleEdges, deleteElements])
 
   // #8/#14 點白板空白處：關閉編輯視窗、取消選取，但停留在白板
   const handlePaneClick = useCallback(() => {
@@ -1051,8 +1068,8 @@ function Canvas({ boardId }: { boardId: string }) {
           </div>
         )}
         <ReactFlow
-          nodes={nodes}
-          edges={edges}
+          nodes={visibleNodes}
+          edges={visibleEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={handleNodesChange}

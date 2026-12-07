@@ -22,6 +22,7 @@ import { collectDataUrls } from '../assets/assetRefs'
 import { inlineAssets } from '../assets/assetStore'
 import { assetSync } from '../assets/assetSync'
 import { markEditorOpen } from '../assets/openEditors'
+import { ASSET_SWAP_META } from '../assets/swapMeta'
 import { TagChips } from './TagChips'
 
 const SAVE_DEBOUNCE_MS = 400
@@ -448,6 +449,9 @@ export function CardEditor({
     [card.id],
   )
 
+  // 上次存檔後，使用者是否真的改過內容（見下方 onUpdate）
+  const userEditedRef = useRef(false)
+
   const extensions = useMemo(
     () => [
       ...baseExtensions,
@@ -462,9 +466,16 @@ export function CardEditor({
     {
       extensions,
       content: card.content as Content,
-      onUpdate: ({ editor }) => {
+      onUpdate: ({ editor, transaction }) => {
+        // 圖片換成雲端參照不是使用者的編輯：只有真的有人改過內容，存檔才更新修改時間
+        if (!transaction.getMeta(ASSET_SWAP_META)) userEditedRef.current = true
         const json = editor.getJSON()
-        scheduleContentSave(() => void updateCard(card.id, { content: json }))
+        const edited = userEditedRef.current
+        scheduleContentSave(() => {
+          userEditedRef.current = false
+          if (edited) void updateCard(card.id, { content: json })
+          else void useCardStore.getState().replaceContentQuietly(card.id, json)
+        })
       },
       // 貼上/拖曳圖片 → 轉 data URL 插入圖片區塊（features.md 模組 2 P1）
       editorProps: {
@@ -542,8 +553,8 @@ export function CardEditor({
               tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: ref })
               changed = true
             })
-            // 這不是使用者的編輯動作，不該出現在「復原」裡
-            if (changed) tr.setMeta('addToHistory', false)
+            // 這不是使用者的編輯動作：不進「復原」，存檔時也不更新修改時間
+            if (changed) tr.setMeta('addToHistory', false).setMeta(ASSET_SWAP_META, true)
             return changed
           })
         }

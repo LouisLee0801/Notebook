@@ -6,6 +6,16 @@ import { assetSync } from '../assets/assetSync'
 
 const SKIP_KEY = 'notebook-sync-skipped'
 
+/**
+ * 登入後開始同步；圖片搬移等第一次完整同步做完才開始，
+ * 不要在還沒更新的舊資料上動手（那會把別台的新修改蓋回舊的）。
+ */
+function beginSync(session: Session): void {
+  void syncEngine.start(session).then(() => {
+    if (useAuthStore.getState().session?.user.id === session.user.id) assetSync.start(session.user.id)
+  })
+}
+
 interface AuthStore {
   ready: boolean
   session: Session | null
@@ -41,20 +51,14 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     if (!syncConfigured) return
     void supabase.auth.getSession().then(({ data }) => {
       set({ session: data.session, ready: true })
-      if (data.session) {
-        void syncEngine.start(data.session)
-        assetSync.start(data.session.user.id)
-      }
+      if (data.session) beginSync(data.session)
     })
     supabase.auth.onAuthStateChange((event, session) => {
       const prev = get().session
       set({ session })
       // 點了重設密碼信連結 → 進入設定新密碼流程
       if (event === 'PASSWORD_RECOVERY') set({ recovering: true, error: null, notice: null })
-      if (session && !prev) {
-        void syncEngine.start(session)
-        assetSync.start(session.user.id)
-      }
+      if (session && !prev) beginSync(session)
       if (!session && prev) {
         syncEngine.stop()
         assetSync.stop()

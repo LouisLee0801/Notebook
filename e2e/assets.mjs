@@ -159,10 +159,23 @@ await fakeLogin('ok')
 await newCard('有圖的筆記')
 await pasteImage(320, 180)
 const before = await storedCard('有圖的筆記')
+// 貼圖這個「使用者的編輯」存檔後的修改時間；之後換成參照不該再改它
+await page.waitForTimeout(600)
+const editedAt = await page.evaluate(async () => {
+  const { db } = await window.__appImport('/src/db/database.ts')
+  return (await db.cards.toArray()).find((c) => c.title === '有圖的筆記')?.updatedAt
+})
 // 編輯器在停手約 1.5 秒後搬移；輪詢資料庫直到內容換成參照
 stored = await waitStored('有圖的筆記', (c) => c.refs.length === 1 && !c.hasDataUrl)
 if (stored.refs.length !== 1 || stored.hasDataUrl)
   fail(`貼圖後內容應換成一個參照：${JSON.stringify(stored)}`)
+await page.waitForTimeout(700) // 換參照後的存檔
+const swappedAt = await page.evaluate(async () => {
+  const { db } = await window.__appImport('/src/db/database.ts')
+  return (await db.cards.toArray()).find((c) => c.title === '有圖的筆記')?.updatedAt
+})
+if (swappedAt !== editedAt)
+  fail(`換成參照不是使用者的編輯，不該更新修改時間（${editedAt} → ${swappedAt}）`)
 let info = await imgInfo()
 if (!info.ok || info.src !== 'blob:') fail(`換成參照後圖片應照常顯示（src=${info.src}, ok=${info.ok}）`)
 log(`貼圖後自動搬到雲端：卡片內容從 ${before.bytes} 位元組縮到 ${stored.bytes}，圖片照常顯示`)
@@ -237,8 +250,8 @@ if (md.includes('asset:')) fail('匯出的 Markdown 不該留下 asset: 參照')
 log('匯出 Markdown 時圖片會放回檔案裡，可以獨立帶著走')
 
 // ------------------------------------ 背景搬移：沒開著的舊卡片也會處理 ----
-stored = await storedCard('儲存空間沒建立')
-if (!stored.hasDataUrl) fail('前置條件：這張舊卡片應該還帶著 data URL')
+// （開頭已確認：儲存空間壞掉時這張卡片的圖片留在卡片裡。修好之後背景工作可能已經先處理掉，
+//   也可能還沒——兩種都可以，這裡只確認最後一定會搬完）
 await page.evaluate(async () => {
   const { assetSync } = await window.__appImport('/src/assets/assetSync.ts')
   // 重新整理後要再登入一次假的雲端

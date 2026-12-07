@@ -5,6 +5,8 @@ import { linkRepository } from '../db/linkRepository'
 
 interface CardStore {
   cards: Card[]
+  /** 在垃圾桶裡的卡片（白板上不顯示它們） */
+  trashedIds: Set<string>
   selectedId: string | null
   loaded: boolean
   load: () => Promise<void>
@@ -18,6 +20,8 @@ interface CardStore {
     id: string,
     patch: Partial<Pick<Card, 'title' | 'titleHtml' | 'content'>>,
   ) => Promise<void>
+  /** 換內容但不更新最後修改時間（圖片換成雲端參照這類不改變意義的改寫） */
+  replaceContentQuietly: (id: string, content: Card['content']) => Promise<void>
   moveCardToFolder: (cardId: string, folderId: string | null) => Promise<void>
   moveCardsToFolder: (cardIds: string[], folderId: string | null) => Promise<void>
   deleteCard: (id: string) => Promise<void>
@@ -26,12 +30,13 @@ interface CardStore {
 
 export const useCardStore = create<CardStore>((set, get) => ({
   cards: [],
+  trashedIds: new Set(),
   selectedId: null,
   loaded: false,
 
   load: async () => {
-    const cards = await cardRepository.list()
-    set({ cards, loaded: true })
+    const [cards, trashed] = await Promise.all([cardRepository.list(), cardRepository.listTrashedIds()])
+    set({ cards, trashedIds: new Set(trashed), loaded: true })
   },
 
   select: (id) => set({ selectedId: id }),
@@ -61,6 +66,11 @@ export const useCardStore = create<CardStore>((set, get) => ({
     set({ cards })
   },
 
+  replaceContentQuietly: async (id, content) => {
+    await cardRepository.replaceContent(id, content)
+    set({ cards: get().cards.map((c) => (c.id === id ? { ...c, content } : c)) })
+  },
+
   moveCardToFolder: async (cardId, folderId) => {
     await cardRepository.update(cardId, { folderId })
     const now = Date.now()
@@ -85,7 +95,11 @@ export const useCardStore = create<CardStore>((set, get) => ({
   deleteCard: async (id) => {
     await cardRepository.softDelete(id)
     const cards = get().cards.filter((c) => c.id !== id)
-    set({ cards, selectedId: get().selectedId === id ? null : get().selectedId })
+    set({
+      cards,
+      trashedIds: new Set([...get().trashedIds, id]),
+      selectedId: get().selectedId === id ? null : get().selectedId,
+    })
   },
 
   deleteCards: async (ids) => {
@@ -94,6 +108,7 @@ export const useCardStore = create<CardStore>((set, get) => ({
     const cards = get().cards.filter((c) => !idSet.has(c.id))
     set({
       cards,
+      trashedIds: new Set([...get().trashedIds, ...ids]),
       selectedId: get().selectedId && idSet.has(get().selectedId!) ? null : get().selectedId,
     })
   },

@@ -11,9 +11,9 @@ class DropdownView<T extends DropdownItem> {
   private el: HTMLDivElement
   private selectedIndex = 0
   private props: SuggestionProps<T>
-  private emptyText: string
+  private emptyText: string | null
 
-  constructor(props: SuggestionProps<T>, emptyText: string) {
+  constructor(props: SuggestionProps<T>, emptyText: string | null) {
     this.props = props
     this.emptyText = emptyText
     this.el = document.createElement('div')
@@ -52,6 +52,11 @@ class DropdownView<T extends DropdownItem> {
     this.el.remove()
   }
 
+  /** 沒有符合項目、且設定成不顯示提示時，選單是藏起來的 */
+  get hidden(): boolean {
+    return this.el.style.display === 'none'
+  }
+
   private render() {
     const rect = this.props.clientRect?.()
     if (rect) {
@@ -59,7 +64,11 @@ class DropdownView<T extends DropdownItem> {
       this.el.style.top = `${rect.bottom + window.scrollY + 4}px`
     }
     this.el.innerHTML = ''
+    // 例如在中文句子裡打「上午/下午」：`/` 後面的字對不到任何區塊時就收起來，
+    // 不要一路跟著游標顯示「沒有符合」
+    this.el.style.display = this.props.items.length === 0 && this.emptyText === null ? 'none' : ''
     if (this.props.items.length === 0) {
+      if (this.emptyText === null) return
       const empty = document.createElement('div')
       empty.className = 'slash-menu-empty'
       empty.textContent = this.emptyText
@@ -90,8 +99,11 @@ class DropdownView<T extends DropdownItem> {
   }
 }
 
-/** 提供給 @tiptap/suggestion 的 render() 實作 */
-export function dropdownRenderer<T extends DropdownItem>(emptyText: string) {
+/**
+ * 提供給 @tiptap/suggestion 的 render() 實作。
+ * emptyText 為 null 時，沒有符合的項目就把選單收起來（而不是顯示提示）。
+ */
+export function dropdownRenderer<T extends DropdownItem>(emptyText: string | null) {
   return () => {
     let view: DropdownView<T> | null = null
     return {
@@ -101,6 +113,8 @@ export function dropdownRenderer<T extends DropdownItem>(emptyText: string) {
       onUpdate: (props: SuggestionProps<T>) => view?.update(props),
       onKeyDown: (props: SuggestionKeyDownProps) => {
         if (props.event.key === 'Escape') {
+          // 選單本來就藏著時，Esc 留給編輯器／外層使用
+          if (!view || view.hidden) return false
           view?.destroy()
           view = null
           return true

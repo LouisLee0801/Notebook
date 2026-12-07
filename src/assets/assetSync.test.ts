@@ -157,6 +157,31 @@ describe('雲端不能用時維持原樣', () => {
   })
 })
 
+describe('垃圾桶裡的卡片不動', () => {
+  it('在垃圾桶的卡片不搬、不計入待處理數，還原後才處理', async () => {
+    const { cloud, calls } = fakeCloud()
+    const card = await addCard(docWith(PNG))
+    await db.cards.update(card.id, { deletedAt: 2000 })
+    const sync = startSync(cloud)
+    await sync.runOnce()
+    expect(calls.upload).toBe(0)
+    expect(collectDataUrls((await db.cards.get(card.id))!.content)).toHaveLength(1)
+    expect(useAssetSyncStatus.getState().pending).toBe(0)
+
+    await db.cards.update(card.id, { deletedAt: null })
+    await sync.runOnce()
+    expect(collectDataUrls((await db.cards.get(card.id))!.content)).toHaveLength(0)
+  })
+
+  it('同一個帳號重複 start 不會重設狀態', async () => {
+    const { cloud } = fakeCloud()
+    const sync = startSync(cloud)
+    useAssetSyncStatus.setState({ moved: 5 })
+    sync.start('user-1')
+    expect(useAssetSyncStatus.getState().moved).toBe(5)
+  })
+})
+
 describe('不和編輯中的卡片搶', () => {
   it('開在編輯器裡的卡片先跳過，關掉後才搬', async () => {
     const { cloud } = fakeCloud()

@@ -15,6 +15,7 @@ import { cardRepository } from '../db/cardRepository'
 import { baseExtensions } from './extensions'
 import { dropdownRenderer, type DropdownItem } from './suggestionDropdown'
 import { useResolvedHtml } from '../assets/assetStore'
+import { inCode } from './triggerRule'
 
 // 雙向連結（features.md 模組 2/4，P0）：
 // - CardLinkNode：行內 atom 節點，attrs = { cardId, label }
@@ -131,6 +132,9 @@ export const CardLinkSuggestion = Extension.create({
         pluginKey: new PluginKey('cardLinkSuggestion'),
         char: '[[',
         allowSpaces: true,
+        // `[[` 夠特別，不會誤觸：緊接在中文字後面也要能叫出連結選單（預設只認行首與空白後）
+        allowedPrefixes: null,
+        allow: ({ state, range }) => !inCode(state, range.from),
         command: ({ editor, range, props }) => {
           const insert = (cardId: string, label: string) =>
             editor

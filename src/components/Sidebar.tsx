@@ -8,6 +8,7 @@ import { useFolderStore } from '../store/useFolderStore'
 import { useBoardNotesStore } from '../store/useBoardNotesStore'
 import { isLibraryDeleteTarget } from './deleteGuard'
 import { lastPointerTarget } from './lastPointer'
+import { useSyncStatus } from '../sync/syncEngine'
 import { useCardSelectionStore } from '../store/useCardSelectionStore'
 import { useAuthStore } from '../store/useAuthStore'
 import { syncConfigured } from '../sync/supabaseClient'
@@ -25,6 +26,9 @@ function AccountRow() {
   const session = useAuthStore((s) => s.session)
   const unskip = useAuthStore((s) => s.unskip)
   const openAccount = useWhiteboardStore((s) => s.openAccount)
+  // 同步出狀況時在這裡提示，點了到「帳號」頁看原因
+  const syncState = useSyncStatus((s) => s.state)
+  const syncTrouble = useSyncStatus((s) => s.state === 'problem' || s.pushProblem !== null)
 
   return (
     <div className="flex items-center justify-between gap-2 border-t border-gray-200 px-4 py-2">
@@ -41,9 +45,13 @@ function AccountRow() {
           <button
             type="button"
             onClick={openAccount}
-            className="shrink-0 text-[11px] text-gray-400 hover:text-gray-700"
+            data-sync-indicator={syncTrouble ? 'problem' : syncState}
+            title={syncTrouble ? '同步有狀況，點擊查看原因' : '管理帳號與同步'}
+            className={`shrink-0 text-[11px] ${
+              syncTrouble ? 'text-amber-600 hover:text-amber-800' : 'text-gray-400 hover:text-gray-700'
+            }`}
           >
-            管理
+            {syncTrouble ? '⚠ 同步有狀況' : syncState === 'syncing' ? '同步中…' : '管理'}
           </button>
         </>
       ) : (

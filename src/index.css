@@ -1160,3 +1160,10 @@
   font-size: 12px;
   text-align: center;
 }
+
+/* 白板上找不到卡片資料時（尚未同步到這台電腦） */
+.card-node-title.card-node-missing {
+  color: #9ca3af;
+  font-weight: 400;
+  font-size: 13px;
+}

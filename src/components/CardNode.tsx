@@ -46,6 +46,7 @@ export const CARD_COLORS: { key: string | null; label: string; bg: string; borde
 
 export const CardNode = memo(function CardNode({ id, data, selected }: NodeProps<CardNodeType>) {
   const card = useCardStore((s) => s.cards.find((c) => c.id === data.cardId))
+  const cardsLoaded = useCardStore((s) => s.loaded)
   // #2 收合時也要看得到卡片的所有標籤
   const allTags = useTagStore((s) => s.tags)
   const cardTags = useTagStore((s) => s.cardTags)
@@ -273,7 +274,14 @@ export const CardNode = memo(function CardNode({ id, data, selected }: NodeProps
             {collapsed ? '▸' : '▾'}
           </button>
           {(() => {
-            if (!card) return <div className="card-node-title">已刪除的卡片</div>
+            // 卡片資料還沒到這台電腦（在垃圾桶的卡片白板上不會顯示，所以這裡不是「已刪除」）
+            if (!card) {
+              return (
+                <div className="card-node-title card-node-missing" data-card-missing={cardsLoaded ? 'unsynced' : 'loading'}>
+                  {cardsLoaded ? '這張卡片還沒同步到這台電腦' : '載入中…'}
+                </div>
+              )
+            }
             // 優先用已同步的 card.titleHtml，其次相容舊的本機格式
             const titleHtml = card.title.trim()
               ? card.titleHtml || titleHtmlOrNull(card.id, card.title)

@@ -43,9 +43,23 @@ export const cardRepository = {
     await db.cards.update(id, { ...patch, updatedAt: now })
   },
 
+  /**
+   * 只換內容、不動最後修改時間：給「內容意義沒變」的改寫用（例如圖片換成雲端參照）。
+   * 不更新時間，才不會因此蓋掉別台電腦在這之後做的真正修改。
+   */
+  async replaceContent(id: string, content: unknown): Promise<void> {
+    await db.cards.update(id, { content })
+  },
+
   /** 軟刪除（進垃圾桶，data-model.md 設計要點 4） */
   async softDelete(id: string, now = Date.now()): Promise<void> {
     await db.cards.update(id, { deletedAt: now, updatedAt: now })
+  },
+
+  /** 在垃圾桶裡的卡片 id（只讀 deletedAt 索引，不把內容讀進記憶體） */
+  async listTrashedIds(): Promise<string[]> {
+    // IndexedDB 不為 null 建索引，所以 deletedAt 索引裡只有被刪除的卡片
+    return (await db.cards.orderBy('deletedAt').primaryKeys()).map(String)
   },
 
   /** 垃圾桶內容，依刪除時間新→舊 */

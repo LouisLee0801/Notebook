@@ -2,6 +2,7 @@ import { Extension, type Editor, type Range } from '@tiptap/core'
 import { PluginKey } from '@tiptap/pm/state'
 import Suggestion from '@tiptap/suggestion'
 import { dropdownRenderer, type DropdownItem } from './suggestionDropdown'
+import { allowsTriggerAfter, charBefore, inCode } from './triggerRule'
 
 // `/` 指令選單（features.md 模組 2，P0）
 
@@ -127,6 +128,10 @@ export const SlashMenu = Extension.create({
         editor: this.editor,
         pluginKey: new PluginKey('slashMenu'),
         char: '/',
+        // 預設只在行首或空白後觸發，中文句子裡打 `/` 會跳不出來；改由下面的 allow 判斷
+        allowedPrefixes: null,
+        allow: ({ state, range }) =>
+          !inCode(state, range.from) && allowsTriggerAfter(charBefore(state, range.from)),
         command: ({ editor, range, props }) => props.run(editor, range),
         items: ({ query }) => {
           const q = query.toLowerCase()
@@ -134,7 +139,8 @@ export const SlashMenu = Extension.create({
             (c) => c.title.toLowerCase().includes(q) || c.keywords.toLowerCase().includes(q),
           )
         },
-        render: dropdownRenderer<SlashCommand>('沒有符合的區塊'),
+        // 對不到任何區塊時收起選單（在句子中間打 `/` 很常只是普通的斜線）
+        render: dropdownRenderer<SlashCommand>(null),
       }),
     ]
   },

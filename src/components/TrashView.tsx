@@ -71,6 +71,10 @@ export function TrashView() {
           )}
         </div>
 
+        <p className="mb-4 text-xs leading-relaxed text-gray-400">
+          在垃圾桶裡的卡片不會出現在白板上；還原後會回到白板上原本的位置。
+        </p>
+
         {trashed.length === 0 && <p className="text-sm text-gray-400">垃圾桶是空的</p>}
 
         {trashed.length > 0 && (

@@ -69,7 +69,9 @@ export class AssetSync {
     this.cloud = cloud
   }
 
+  /** 登入且初次同步完成後呼叫（不要在還沒更新的舊資料上動手）；同一個帳號重複呼叫不會重來 */
   start(userId: string): void {
+    if (this.userId === userId && this.timer) return
     this.userId = userId
     this.verified = false
     this.unavailableUntil = 0
@@ -77,8 +79,8 @@ export class AssetSync {
     setAssetDownloader((id) => this.cloud.download(userId, id).catch(() => null), userId)
     if (typeof window !== 'undefined') window.addEventListener('online', this.onOnline)
     this.timer ??= setInterval(() => void this.runOnce(), RUN_EVERY_MS)
-    // 等初次同步把資料拉齊再開始
-    this.kick = setTimeout(() => void this.runOnce(), 4000)
+    // 呼叫時初次同步已經完成；稍等一下讓畫面先載入
+    this.kick = setTimeout(() => void this.runOnce(), 1500)
   }
 
   stop(): void {
@@ -171,7 +173,7 @@ export class AssetSync {
   private async countPending(): Promise<number> {
     let n = 0
     await db.cards.each((card) => {
-      n += collectDataUrls(card.content).length
+      if (card.deletedAt === null) n += collectDataUrls(card.content).length
     })
     return n
   }
@@ -201,6 +203,8 @@ export class AssetSync {
     let touched = false
     for (const card of cards) {
       if (this.userId !== userId || Date.now() < this.unavailableUntil) break
+      // 垃圾桶裡的卡片不動：使用者已經不要它了，還原時再處理即可
+      if (card.deletedAt !== null) continue
       if (isEditorOpen(card.id)) continue
       const dataUrls = collectDataUrls(card.content)
       if (dataUrls.length === 0) continue
@@ -235,6 +239,7 @@ export class AssetSync {
   private async prefetch(userId: string): Promise<void> {
     const wanted = new Set<string>()
     await db.cards.each((card) => {
+      if (card.deletedAt !== null) return
       for (const id of collectAssetIds(card.content)) wanted.add(id)
     })
     for (const id of wanted) {
